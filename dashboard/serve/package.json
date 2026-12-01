@@ -3,7 +3,7 @@
   "private": true,
   "description": "The static file server for the dashboard image, pinned by its own lockfile.",
   "dependencies": {
-    "serve": "14.2.7"
+    "serve": "14.2.8"
   },
   "overrides": {
     "compression": "1.8.2"

@@ -207,6 +207,10 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
 
 ### Fixed
 
+- **The dashboard no longer hangs on "Loading session…":** the session check now times out after 8 seconds and
+  tries once more. If the server still cannot be reached, the page says so and offers **Try again** instead of
+  staying on a blank screen. The guest entry from the landing page also gives up on a stalled sign-in after
+  5 seconds and opens the dashboard.
 - **The Shield starts video gently too (Android agent 0.5.3):** the app passes the server's ease-in to its
   sender, which is now built from the RTNP commit that has `--video-ease-in`. An Android agent that reports
   0.5.3 or newer also runs Video conference in bursts, like the Pi.

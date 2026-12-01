@@ -34,20 +34,33 @@ function apiBase(): string {
 
 const API_BASE = apiBase();
 
-type JsonInit = Omit<RequestInit, "headers"> & { headers?: Record<string, string> };
+type JsonInit = Omit<RequestInit, "headers"> & { headers?: Record<string, string>; timeoutMs?: number };
+
+// An error the server answered with. A request that never got an answer (timeout, dropped
+// connection) throws something else, so callers can tell "signed out" from "unreachable".
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
 
 async function request<T>(path: string, init?: JsonInit): Promise<T> {
+  const { timeoutMs, ...rest } = init ?? {};
   const res = await fetch(`${API_BASE}${path}`, {
     credentials: "include",
-    ...init,
+    ...rest,
+    signal: rest.signal ?? (timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined),
     headers: {
       "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
+      ...(rest.headers ?? {}),
     },
   });
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(text || `${res.status} ${res.statusText}`);
+    throw new ApiError(res.status, text || `${res.status} ${res.statusText}`);
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
@@ -65,7 +78,9 @@ export const api = {
       body: JSON.stringify({ username, password }),
     }),
   logout: () => request("/api/v1/auth/logout", { method: "POST" }),
-  me: () => request("/api/v1/auth/me"),
+  // The whole app waits on this call, so it must not hang: a stalled request used to leave
+  // the page on "Loading session…" for good.
+  me: () => request("/api/v1/auth/me", { timeoutMs: 8000 }),
   summary: () => request("/api/v1/summary"),
   results: (params: Record<string, string>) => {
     const q = new URLSearchParams(params).toString();

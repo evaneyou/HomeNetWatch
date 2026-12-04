@@ -207,6 +207,10 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
 
 ### Fixed
 
+- **The dashboard no longer hangs on "Loading session…":** the session check now times out after 8 seconds and
+  tries once more. If the server still cannot be reached, the page says so and offers **Try again** instead of
+  staying on a blank screen. The guest entry from the landing page also gives up on a stalled sign-in after
+  5 seconds and opens the dashboard.
 - **No false gap in the Cloudflare row:** on the Wired page, the "Internet Connection to Cloudflare" row now keeps
   showing the last hourly speed test until the next one, instead of an empty stretch before the first test in the
   window. A result older than 90 minutes is not carried, so a missed run still shows as a gap.

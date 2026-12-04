@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { api } from "./api";
+import { ApiError, api } from "./api";
 import { GuestGate, useGuestIdle } from "./guestGate";
 import IssueDetailPage from "./pages/IssueDetailPage";
 import IssuesPage from "./pages/IssuesPage";
@@ -390,12 +390,25 @@ export default function App() {
   const me = useQuery({
     queryKey: ["me"],
     queryFn: () => api.me() as Promise<User>,
-    retry: false,
+    // Signed out (an answer from the server) shows the login at once. A timeout or a
+    // dropped connection gets one more try before the page says it cannot reach the server.
+    retry: (failures, error) => !(error instanceof ApiError) && failures < 1,
     refetchInterval: false,
   });
 
   if (me.isLoading) {
     return <div className="state-box">Loading session…</div>;
+  }
+
+  if (me.isError && !(me.error instanceof ApiError)) {
+    return (
+      <div className="state-box" role="alert">
+        <p>Couldn’t reach HomeNetWatch. Check your connection and try again.</p>
+        <button type="button" className="btn btn-primary" onClick={() => void me.refetch()} disabled={me.isFetching}>
+          {me.isFetching ? "Trying…" : "Try again"}
+        </button>
+      </div>
+    );
   }
 
   if (me.isError || !me.data) {

@@ -42,7 +42,7 @@ npm run dev                                  # http://127.0.0.1:3847
 npm run build                                # type-check + production build (CI runs this)
 ```
 
-CI (`.github/workflows/ci.yml`) runs server tests, the dashboard build and `docker compose config`; `.github/workflows/android.yml` runs the Android unit tests and builds the APK (`cd android && ./gradlew testDebugUnitTest assembleDebug`). Run the same checks before opening a PR.
+CI (`.github/workflows/ci.yml`) runs server tests, the dashboard build and `docker compose config`; `.github/workflows/android.yml` runs the Android unit tests and builds the APK (`cd android && ./gradlew testDebugUnitTest assembleDebug`). Run the same checks before pushing.
 
 ## Conventions
 
@@ -54,7 +54,6 @@ CI (`.github/workflows/ci.yml`) runs server tests, the dashboard build and `dock
 
 ## Ground rules
 
-- Work on a feature branch (for example `feat/enrollment-ui`) and open a PR. Do not push to `main`; merge only after review.
 - Dev and prod are the same machine (one Pi sensor can report to only one server), so work happens directly on the production server. The owner accepts that a change may break the live site. Still: commit changes to git so they can be reverted, and tell the owner what you are about to restart or rebuild.
 - Deploy with `./scripts/deploy.sh` in the repo folder: plain `docker compose up --build -d` leaves `rtnp` detached from the tunnel whenever `wireguard` is recreated. Run `./scripts/backup.sh` first when a change touches the database, migrations, enrollment or the agent/WireGuard ports.
 - Do not delete or recreate Docker volumes (database, WireGuard keys, TLS pin) without asking; they cannot be rebuilt from git.

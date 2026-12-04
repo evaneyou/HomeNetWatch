@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 
+import httpx
 from sqlalchemy import delete, select
 
 from app.auth import hash_password
 from app.models import ServerAdvisory, ServerDbDaily, ServerSample, ServerStorage, ServerStuck, User, UserRole
 from app.server_health import (
     advisories_from_osv,
+    advisory_names,
     build_advisory_payload,
     cvss3_score,
     byte_rates,
@@ -22,6 +24,7 @@ from app.server_health import (
     cpu_counters,
     cpu_percent,
     disk_projection,
+    fetch_vulns,
     forecast,
     busiest_processes,
     largest_processes,
@@ -29,6 +32,8 @@ from app.server_health import (
     list_backups,
     maybe_refresh_advisories,
     measure_storage,
+    parse_dpkg,
+    parse_dpkg_sources,
     parse_net,
     prune,
     record_sample,
@@ -144,6 +149,104 @@ def test_risk_comes_from_the_full_record():
         {"A": {"severity": [{"type": "Ubuntu", "score": "low"}], "summary": "minor"}, "B": {"severity": [{"type": "Ubuntu", "score": "high"}]}},
     )
     assert [row["risk"] for row in rows["curl"]] == ["high", "low"]
+
+
+KERNEL_STATUS = """Package: linux-oracle
+Status: install ok installed
+Source: linux-meta-oracle-7.0
+Version: 7.0.0-1017.21~24.04.1
+
+Package: linux-image-oracle
+Status: install ok installed
+Source: linux-meta-oracle-7.0
+Version: 7.0.0-1017.21~24.04.1
+
+Package: linux-image-7.0.0-1017-oracle
+Status: install ok installed
+Source: linux-signed-oracle-7.0
+Version: 7.0.0-1017.21~24.04.1
+
+Package: linux-image-7.0.0-1013-oracle
+Status: install ok installed
+Source: linux-signed-oracle-7.0
+Version: 7.0.0-1013.13~24.04.1
+
+Package: linux-modules-7.0.0-1017-oracle
+Status: install ok installed
+Source: linux-oracle-7.0
+Version: 7.0.0-1017.21~24.04.1
+
+Package: linux-tools-common
+Status: install ok installed
+Source: linux
+Version: 6.8.0-151.151
+
+Package: linux-base
+Status: install ok installed
+Version: 4.5ubuntu9
+
+Package: libssl3t64
+Status: install ok installed
+Source: openssl (3.0.13-0ubuntu3.6)
+Version: 3.0.13-0ubuntu3.6
+
+Package: curl
+Status: install ok installed
+Version: 8.5.0-2ubuntu10.6
+"""
+
+
+def test_each_source_package_is_asked_about_once_and_a_kernel_only_through_its_meta_package():
+    sources = parse_dpkg_sources(KERNEL_STATUS)
+    assert sources["linux-oracle"] == ("linux-meta-oracle-7.0", "")
+    assert sources["libssl3t64"] == ("openssl", "3.0.13-0ubuntu3.6")
+    assert "curl" not in sources
+    names = advisory_names(parse_dpkg(KERNEL_STATUS), sources)
+    assert names == {
+        "linux-oracle": ("linux-oracle-7.0", "7.0.0-1017.21~24.04.1"),
+        "libssl3t64": ("openssl", "3.0.13-0ubuntu3.6"),
+        "curl": ("curl", "8.5.0-2ubuntu10.6"),
+        "linux-base": ("linux-base", "4.5ubuntu9"),
+    }
+    assert advisory_names({"linux-generic": "6.8.0-31.31"}, {"linux-generic": ("linux-meta", "")}) == {"linux-generic": ("linux", "6.8.0-31.31")}
+    shared = advisory_names(
+        {"libssl3t64": "3.0.13-1build1", "openssl": "3.0.13-1build1", "udev": "255.4-1", "libudev1": "255.4-1"},
+        {"libssl3t64": ("openssl", "3.0.13-1"), "openssl": ("openssl", "3.0.13-1"), "udev": ("systemd", ""), "libudev1": ("systemd", "")},
+    )
+    assert shared == {"openssl": ("openssl", "3.0.13-1"), "udev": ("systemd", "255.4-1")}
+
+
+def test_vulnerability_lookup_follows_every_page_and_uses_the_given_name():
+    asked: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            vuln_id = request.url.path.rsplit("/", 1)[1]
+            summary = "In the Linux kernel, the following vulnerability has been resolved: nfsd: hold cl_lock"
+            return httpx.Response(200, json={"id": vuln_id, "summary": summary, "severity": [{"type": "Ubuntu", "score": "high"}]})
+        queries = __import__("json").loads(request.content)["queries"]
+        asked.extend(queries)
+        results = []
+        for query in queries:
+            if query["package"]["name"] != "linux-oracle-7.0":
+                results.append({})
+            elif "page_token" not in query:
+                results.append({"vulns": [{"id": "A"}, {"id": "B"}], "next_page_token": "p2"})
+            else:
+                results.append({"vulns": [{"id": "B"}, {"id": "C"}]})
+        return httpx.Response(200, json={"results": results})
+
+    installed = parse_dpkg(KERNEL_STATUS)
+    names = advisory_names(installed, parse_dpkg_sources(KERNEL_STATUS))
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        found = fetch_vulns(installed, "Ubuntu:24.04:LTS", client, {}, names)
+
+    assert list(found) == ["linux-oracle"]
+    assert [row["id"] for row in found["linux-oracle"]] == ["A", "B", "C"]
+    assert found["linux-oracle"][0]["summary"] == "nfsd: hold cl_lock"
+    assert found["linux-oracle"][0]["risk"] == "high"
+    assert {query["package"]["name"] for query in asked} == {"linux-oracle-7.0", "openssl", "curl", "linux-base"}
+    assert [query.get("page_token") for query in asked if query["package"]["name"] == "linux-oracle-7.0"] == [None, "p2"]
 
 
 def test_support_calendar_flags_old_and_ended_versions():

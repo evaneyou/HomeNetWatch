@@ -35,10 +35,21 @@ from app.models import (
 LINKS = ("wired", "wireless")
 LINK_LABELS = {"wired": "Wired", "wireless": "Wi-Fi"}
 SOFTWARE = "software"
-SOFTWARE_REASON = "Software problem in the monitor. Not counted as a service failure."
+SOFTWARE_REASON = "A fault in this test, not the network. Not counted as a service failure."
 BLACKOUT_LOSS = 99.9
-SIBLING_WINDOW = timedelta(minutes=3)
+# How far from a blacked-out report another check's report may be and still show that the link was up. Checks
+# report every 10 seconds, so this is about one report. It was three minutes: a report from before an outage that
+# hit every check at once then "proved" the link was fine, and each check filed its own monitor fault.
+SIBLING_WINDOW = timedelta(seconds=15)
 RESTART_GAP = timedelta(minutes=2)
+# A check is filed as stalled only after it has received nothing for this long, with no good report in between.
+# A single empty report, or one the restart fixes, is left out of the KPI without opening an issue.
+STALL_MIN = timedelta(seconds=60)
+# A longer silence than this between two reports ends a stall: the flow was not running (for example between
+# two video bursts), so the next blackout starts a new count.
+STALL_GAP = timedelta(seconds=35)
+# Titles this fault was filed under before. An issue still open under one of them is resolved like the new one.
+LEGACY_SOFTWARE_TITLE = "{name} on {link} stopped in the monitor"
 UDP_PORT = 8998
 CONTROL_PORT = 8999
 
@@ -483,9 +494,23 @@ def _aware(value: datetime) -> datetime:
     return value.astimezone(timezone.utc) if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
-def sibling_is_up(db: Session, monitor_id: Any, link: str, profile_slug: str, when: datetime) -> bool:
-    """True when another check on this link (synthetic or path/web) got a real measurement nearby."""
-    moment = _aware(when)
+def sibling_is_up(
+    db: Session,
+    monitor_id: Any,
+    link: str,
+    profile_slug: str,
+    when: datetime,
+    until: Optional[datetime] = None,
+) -> bool:
+    """True when another check on this link (synthetic or path/web) got a real measurement at the same time.
+
+    With one time, "the same time" is within SIBLING_WINDOW of it. With `until`, it is a report recorded
+    between `when` and `until`, so the other check measured during the whole stretch being judged.
+    """
+    if until is None:
+        since, upto = _aware(when) - SIBLING_WINDOW, _aware(when) + SIBLING_WINDOW
+    else:
+        since, upto = _aware(when), _aware(until)
     rows = db.execute(
         select(
             SyntheticSample.rtt_ms,
@@ -499,8 +524,8 @@ def sibling_is_up(db: Session, monitor_id: Any, link: str, profile_slug: str, wh
             SyntheticRun.mode == "continuous",
             SyntheticRun.profile_slug != profile_slug,
             SyntheticSample.link == link,
-            SyntheticSample.recorded_at >= moment - SIBLING_WINDOW,
-            SyntheticSample.recorded_at <= moment + SIBLING_WINDOW,
+            SyntheticSample.recorded_at >= since,
+            SyntheticSample.recorded_at <= upto,
             ~SyntheticSample.sample_key.startswith("hour:"),
             ~SyntheticSample.sample_key.startswith("day:"),
         )
@@ -520,8 +545,8 @@ def sibling_is_up(db: Session, monitor_id: Any, link: str, profile_slug: str, wh
             Test.monitor_id == monitor_id,
             Network.slug == net_slug,
             TestResult.status == ResultStatus.ok,
-            TestResult.started_at >= moment - SIBLING_WINDOW,
-            TestResult.started_at <= moment + SIBLING_WINDOW,
+            TestResult.started_at >= since,
+            TestResult.started_at <= upto,
             ~TestResult.external_id.startswith("rollup-"),
         )
         .limit(1)
@@ -550,58 +575,92 @@ def _restart_token(options: dict[str, Any], link: str, when: datetime) -> tuple[
 
 
 def _software_title(name: str, link: str) -> str:
-    return f"{name} on {LINK_LABELS.get(link, link)} stopped in the monitor"
+    return f"{name} test on {LINK_LABELS.get(link, link)} stalled (a test fault, not the network)"
 
 
-def _open_software_issue(db: Session, monitor: Any, run: SyntheticRun, link: str, when: datetime) -> None:
-    name = db.scalar(select(SyntheticProfile.name).where(SyntheticProfile.slug == run.profile_slug)) or run.profile_slug
-    title = _software_title(name, link)
+def _software_titles(name: str, link: str) -> list[str]:
+    label = LINK_LABELS.get(link, link)
+    return [_software_title(name, link), LEGACY_SOFTWARE_TITLE.format(name=name, link=label)]
+
+
+def _profile_name(db: Session, run: SyntheticRun) -> str:
+    return db.scalar(select(SyntheticProfile.name).where(SyntheticProfile.slug == run.profile_slug)) or run.profile_slug
+
+
+def _stall_start(db: Session, run: SyntheticRun, link: str, when: datetime) -> datetime:
+    """When this flow's unbroken run of blacked-out reports began, counting the report at `when`."""
+    moment = _aware(when)
+    rows = db.execute(
+        select(SyntheticSample.recorded_at, SyntheticSample.rtt_ms, SyntheticSample.jitter_ms, SyntheticSample.loss_pct)
+        .where(
+            SyntheticSample.run_id == run.id,
+            SyntheticSample.link == link,
+            SyntheticSample.recorded_at < moment,
+            SyntheticSample.recorded_at >= moment - timedelta(minutes=10),
+            ~SyntheticSample.sample_key.startswith("hour:"),
+            ~SyntheticSample.sample_key.startswith("day:"),
+        )
+        .order_by(SyntheticSample.recorded_at.desc())
+        .limit(80)
+    ).all()
+    start = moment
+    for recorded_at, rtt, jitter, loss in rows:
+        at = _aware(recorded_at)
+        if start - at > STALL_GAP or not is_blackout(rtt, jitter, loss):
+            break
+        start = at
+    return start
+
+
+def _open_software_issue(db: Session, monitor: Any, run: SyntheticRun, link: str, started: datetime, when: datetime) -> None:
+    name = _profile_name(db, run)
     existing = db.scalar(
         select(Issue).where(
             Issue.monitor_id == monitor.id,
             Issue.status == IssueStatus.open,
             Issue.root_cause_stage == SOFTWARE,
-            Issue.title == title,
+            Issue.title.in_(_software_titles(name, link)),
         )
     )
     if existing is not None:
         return
     kind = NetworkKind.wifi if link == "wireless" else NetworkKind.wired
     network = db.scalar(select(Network).where(Network.group_id == monitor.group_id, Network.kind == kind))
+    label = LINK_LABELS.get(link, link)
+    seconds = int((_aware(when) - _aware(started)).total_seconds())
     db.add(
         Issue(
             group_id=monitor.group_id,
             monitor_id=monitor.id,
             network_id=network.id if network is not None else None,
-            title=title,
+            title=_software_title(name, link),
             summary=(
-                "This check reported no packets and no round trip while another check on the same link was still getting through. "
-                "That is a software problem in the monitor, not the service, so these results are left out of the KPI. "
-                "A restart of this test was requested."
+                f"The {name} test on {label} got none of its packets back for {seconds} seconds and counting, "
+                f"while the other tests on {label} kept measuring normally over the same time. "
+                "Because the link itself was working, the fault is in this test (its sender on the agent or its "
+                "receiver on the server), not in your network. These results are left out of the KPI and the "
+                "test was restarted. This closes by itself when the test reports again."
             ),
             severity=IssueSeverity.warning,
             status=IssueStatus.open,
             root_cause_stage=SOFTWARE,
-            opened_at=_aware(when),
+            opened_at=_aware(started),
         )
     )
 
 
 def _resolve_software_issue(db: Session, monitor: Any, run: SyntheticRun, link: str, when: datetime) -> None:
-    name = db.scalar(select(SyntheticProfile.name).where(SyntheticProfile.slug == run.profile_slug)) or run.profile_slug
-    title = _software_title(name, link)
-    issue = db.scalar(
+    issues = db.scalars(
         select(Issue).where(
             Issue.monitor_id == monitor.id,
             Issue.status == IssueStatus.open,
             Issue.root_cause_stage == SOFTWARE,
-            Issue.title == title,
+            Issue.title.in_(_software_titles(_profile_name(db, run), link)),
         )
-    )
-    if issue is None:
-        return
-    issue.status = IssueStatus.resolved
-    issue.resolved_at = _aware(when)
+    ).all()
+    for issue in issues:
+        issue.status = IssueStatus.resolved
+        issue.resolved_at = _aware(when)
 
 
 def classify_software(
@@ -615,6 +674,8 @@ def classify_software(
     """Mark a total blackout as a software problem when the rest of the link is fine, and ask for a restart.
 
     A blackout on every check is left as a real failure. A manual or stress run is left as it was reported.
+    An issue is opened only when the flow has stayed blacked out for STALL_MIN while another check on the
+    link kept measuring through that whole stretch; a brief blackout is just left out of the KPI.
     """
     if run.mode != "continuous":
         return extracted
@@ -627,7 +688,9 @@ def classify_software(
         return extracted
     options, _changed = _restart_token(dict(run.options or {}), link, when)
     run.options = options
-    _open_software_issue(db, monitor, run, link, when)
+    started = _stall_start(db, run, link, when)
+    if _aware(when) - started >= STALL_MIN and sibling_is_up(db, monitor.id, link, run.profile_slug, started, when):
+        _open_software_issue(db, monitor, run, link, started, when)
     return {**extracted, "verdict": SOFTWARE}
 
 

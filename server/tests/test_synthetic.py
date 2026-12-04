@@ -702,34 +702,43 @@ def test_a_blackout_beside_a_healthy_check_is_a_software_issue(client, db, monit
     db.add_all([voice, video, alone])
     db.commit()
     start = datetime(2026, 10, 19, 23, 20, tzinfo=timezone.utc)
-    healthy = _post_sample(client, monitor_token, voice.id, "wireless", start, 40, 2, 0, True, 1)
-    assert healthy.status_code == 200, healthy.text
-    marked = _post_sample(client, monitor_token, video.id, "wireless", start + timedelta(seconds=10), 0, 0, 100, False, 1)
-    assert marked.status_code == 200, marked.text
-    db.expire_all()
-    stored = db.scalar(select(SyntheticSample).where(SyntheticSample.run_id == video.id))
-    assert stored is not None
-    assert stored.verdict == "software"
-    assert stored.metrics.get("impact") == "software"
-    issue = db.scalar(select(Issue).where(Issue.monitor_id == monitor.id, Issue.root_cause_stage == "software"))
+
+    def software_issue():
+        db.expire_all()
+        return db.scalar(select(Issue).where(Issue.monitor_id == monitor.id, Issue.root_cause_stage == "software"))
+
+    # Voice keeps measuring every 10 seconds; video gets nothing back from 10 seconds in.
+    for step in range(0, 13):
+        when = start + timedelta(seconds=10 * step)
+        healthy = _post_sample(client, monitor_token, voice.id, "wireless", when, 40, 2, 0, True, step + 1)
+        assert healthy.status_code == 200, healthy.text
+        if step == 0:
+            continue
+        marked = _post_sample(client, monitor_token, video.id, "wireless", when + timedelta(seconds=2), 0, 0, 100, False, step)
+        assert marked.status_code == 200, marked.text
+        if step == 1:
+            db.expire_all()
+            stored = db.scalar(select(SyntheticSample).where(SyntheticSample.run_id == video.id))
+            assert stored is not None
+            assert stored.verdict == "software"
+            assert stored.metrics.get("impact") == "software"
+            assert db.get(SyntheticRun, video.id).options["software_restarts"]["wireless"]["token"] == 1
+        if step < 7:
+            # Under a minute: left out of the KPI, but no issue for a brief blackout.
+            assert software_issue() is None, step
+    issue = software_issue()
     assert issue is not None and issue.status == IssueStatus.open
-    assert "Wi-Fi" in issue.title
+    assert issue.title == "Video conference test on Wi-Fi stalled (a test fault, not the network)"
+    assert "not in your network" in issue.summary
+    # The issue starts at the first empty report, not when it was noticed.
+    assert issue.opened_at == start + timedelta(seconds=12)
+    db.expire_all()
+    # A restart is asked for at most once every two minutes.
     assert db.get(SyntheticRun, video.id).options["software_restarts"]["wireless"]["token"] == 1
 
-    again = _post_sample(client, monitor_token, video.id, "wireless", start + timedelta(seconds=40), 0, 0, 100, False, 2)
-    assert again.status_code == 200, again.text
-    db.expire_all()
-    assert db.get(SyntheticRun, video.id).options["software_restarts"]["wireless"]["token"] == 1
-    later = _post_sample(client, monitor_token, video.id, "wireless", start + timedelta(minutes=3), 0, 0, 100, False, 3)
-    assert later.status_code == 200, later.text
-    db.expire_all()
-    assert db.get(SyntheticRun, video.id).options["software_restarts"]["wireless"]["token"] == 2
-
-    recovered = _post_sample(client, monitor_token, video.id, "wireless", start + timedelta(minutes=4), 90, 4, 0, True, 4)
+    recovered = _post_sample(client, monitor_token, video.id, "wireless", start + timedelta(seconds=132), 90, 4, 0, True, 20)
     assert recovered.status_code == 200, recovered.text
-    db.expire_all()
-    issue = db.scalar(select(Issue).where(Issue.monitor_id == monitor.id, Issue.root_cause_stage == "software"))
-    assert issue.status == IssueStatus.resolved
+    assert software_issue().status == IssueStatus.resolved
 
     real = _post_sample(client, monitor_token, alone.id, "wired", start, 0, 0, 100, False, 1)
     assert real.status_code == 200, real.text
@@ -748,7 +757,39 @@ def test_a_blackout_beside_a_healthy_check_is_a_software_issue(client, db, monit
     assignment = client.get("/api/v1/synthetic/assignment", headers=_headers(monitor_token))
     assert assignment.status_code == 200, assignment.text
     job = next(item for item in assignment.json()["jobs"] if item["run_id"] == str(video.id))
-    assert job["restart_token"] == 2
+    assert job["restart_token"] == 1
+
+
+def test_an_outage_on_every_check_is_not_a_test_fault(client, db, monitor_token, monkeypatch):
+    # On 2026-12-02 three checks on both links blacked out together and each filed its own "stopped in the
+    # monitor" issue: a good report from minutes before the outage counted as proof that the link was fine.
+    monkeypatch.setattr("app.api.synthetic_routes.burst_on", lambda *_args: True)
+    monitor = _monitor(db)
+    voice = SyntheticRun(
+        monitor_id=monitor.id, profile_slug="voip-g711a", mode="continuous", links=["wireless"], options={}, status="running", finished_links=[]
+    )
+    desktop = SyntheticRun(
+        monitor_id=monitor.id, profile_slug="remote-desktop", mode="continuous", links=["wireless"], options={}, status="running", finished_links=[]
+    )
+    db.add_all([voice, desktop])
+    db.commit()
+    start = datetime(2026, 12, 2, 17, 10, tzinfo=timezone.utc)
+    for step in range(0, 6):
+        when = start + timedelta(seconds=10 * step)
+        assert _post_sample(client, monitor_token, voice.id, "wireless", when, 40, 2, 0, True, step + 1).status_code == 200
+        assert _post_sample(client, monitor_token, desktop.id, "wireless", when + timedelta(seconds=3), 45, 3, 0, True, step + 1).status_code == 200
+    outage = start + timedelta(seconds=60)
+    for step in range(0, 12):
+        when = outage + timedelta(seconds=10 * step)
+        assert _post_sample(client, monitor_token, voice.id, "wireless", when, 0, 0, 100, False, step + 10).status_code == 200
+        assert _post_sample(client, monitor_token, desktop.id, "wireless", when + timedelta(seconds=3), 0, 0, 100, False, step + 10).status_code == 200
+    db.expire_all()
+    assert db.scalar(select(Issue).where(Issue.monitor_id == monitor.id, Issue.root_cause_stage == "software")) is None
+    # Once the good reports from before the outage are out of reach, the outage counts as a real failure.
+    late = db.scalars(
+        select(SyntheticSample).where(SyntheticSample.run_id == desktop.id, SyntheticSample.recorded_at >= outage + timedelta(seconds=30))
+    ).all()
+    assert late and all(sample.verdict == "fail" for sample in late)
 
 
 def test_a_quiet_remote_desktop_interval_is_not_a_blackout(client, db, monitor_token):
@@ -809,8 +850,9 @@ def test_a_quiet_remote_desktop_interval_is_not_a_blackout(client, db, monitor_t
     db.expire_all()
     stored = db.scalar(select(SyntheticSample).where(SyntheticSample.run_id == desktop.id))
     assert stored is not None and stored.verdict == "software"
-    issue = db.scalar(select(Issue).where(Issue.monitor_id == monitor.id, Issue.root_cause_stage == "software"))
-    assert issue is not None and "Remote desktop" in issue.title
+    # One empty report is left out of the KPI but does not open an issue.
+    assert db.scalar(select(Issue).where(Issue.monitor_id == monitor.id, Issue.root_cause_stage == "software")) is None
+    assert _post_sample(client, monitor_token, voice.id, "wireless", start + timedelta(seconds=15), 89, 2, 0, True, 549).status_code == 200
 
     dead_video = client.post(
         "/api/v1/synthetic/samples",

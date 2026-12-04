@@ -207,6 +207,8 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
 
 ### Fixed
 
+- **"Stopped in the monitor" issues no longer fill the list:** one empty 10-second report opened an issue and the next good report closed it, so Home's Lately card counted the same check 13 times. A report from up to three minutes earlier also counted as proof that the link was fine, so an outage that hit several checks at once filed a test fault for each of them. A test fault is now filed only when a test has received nothing for a minute while another check on the same link kept measuring over that same minute, and "the same time" for a single report is within 15 seconds. The issue is renamed "<test> test on <link> stalled (a test fault, not the network)" and says in plain words that the network was fine. Migration `0057_test_fault_issues` removes the old ones that lasted under a minute and renames the rest.
+
 - **The dashboard no longer hangs on "Loading session…":** the session check now times out after 8 seconds and
   tries once more. If the server still cannot be reached, the page says so and offers **Try again** instead of
   staying on a blank screen. The guest entry from the landing page also gives up on a stalled sign-in after

@@ -95,7 +95,7 @@ export default function RealtimeHealth({
           </div>
         ) : null}
         {selected?.latest.verdict === "software" ? (
-          <p className="muted">Software problem in the monitor. These results are left out of the KPI, and a restart of this test was requested.</p>
+          <p className="muted">A fault in this test, not the network: other tests on the link kept working. These results are left out of the KPI, and the test was restarted.</p>
         ) : null}
         <ChartBody item={selected} range={range} loading={healthQ.isLoading} failed={healthQ.isError} />
       </div>

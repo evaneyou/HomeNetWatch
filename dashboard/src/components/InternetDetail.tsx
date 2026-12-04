@@ -33,6 +33,7 @@ import {
   type TestRow,
   destLatency,
   fmt,
+  HOURLY_HOLD_MS,
   httpStages,
   httpTime,
   isCheck,
@@ -176,9 +177,17 @@ export function InternetDetail({
   );
 
   const latestCloudflare = (cloudflareDay.points.get(CLOUDFLARE_SLUG) ?? []).at(-1) ?? (points.get(CLOUDFLARE_SLUG) ?? []).at(-1);
+  // The test runs about hourly, so a short window often opens between two runs: carry the last day's newest earlier
+  // result in, so the row shows it until the next run instead of an empty stretch.
   const cloudflareStrip = useMemo(
-    () => statusStrip(points.get(CLOUDFLARE_SLUG) ?? [], range),
-    [points, range],
+    () =>
+      statusStrip(
+        points.get(CLOUDFLARE_SLUG) ?? [],
+        range,
+        cloudflareDay.points.get(CLOUDFLARE_SLUG) ?? [],
+        HOURLY_HOLD_MS,
+      ),
+    [points, range, cloudflareDay.points],
   );
   const cloudflareAt = latestCloudflare
     ? new Date(latestCloudflare.t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })

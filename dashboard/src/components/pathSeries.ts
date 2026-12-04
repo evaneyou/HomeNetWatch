@@ -342,8 +342,33 @@ export function probeEvent(test: TestRow): string {
   return lines.join("\n");
 }
 
-export function statusStrip(samples: Point[], range: (typeof RANGES)[number]): string[] {
+/** How long an hourly result keeps standing for its link: one missed run still shows as a gap. */
+export const HOURLY_HOLD_MS = 90 * 60 * 1000;
+
+/**
+ * A status strip for one check. `history` may hold samples from before the window (for example the last day of an
+ * hourly test): the newest of them that is at most `holdMs` old when the window opens is carried into the window, so
+ * the strip shows that result until the next one instead of an empty stretch before the first sample in the window.
+ */
+export function statusStrip(
+  samples: Point[],
+  range: (typeof RANGES)[number],
+  history: Point[] = [],
+  holdMs = 0,
+): string[] {
+  const hours = RANGE_HOURS[range];
+  const start = Date.now() - hours * 60 * 60 * 1000;
+  let shown = samples;
+  if (holdMs > 0) {
+    const before = [...history, ...samples]
+      .filter((point) => new Date(point.t).getTime() < start)
+      .sort((a, b) => new Date(a.t).getTime() - new Date(b.t).getTime())
+      .at(-1);
+    if (before && start - new Date(before.t).getTime() <= holdMs) {
+      shown = [{ ...before, t: new Date(start).toISOString() }, ...samples];
+    }
+  }
   const series = new Map<string, Point[]>();
-  series.set("sample", samples);
-  return ispStrip(series, RANGE_HOURS[range]);
+  series.set("sample", shown);
+  return ispStrip(series, hours);
 }

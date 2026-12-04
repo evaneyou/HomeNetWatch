@@ -211,6 +211,9 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
   tries once more. If the server still cannot be reached, the page says so and offers **Try again** instead of
   staying on a blank screen. The guest entry from the landing page also gives up on a stalled sign-in after
   5 seconds and opens the dashboard.
+- **No false gap in the Cloudflare row:** on the Wired page, the "Internet Connection to Cloudflare" row now keeps
+  showing the last hourly speed test until the next one, instead of an empty stretch before the first test in the
+  window. A result older than 90 minutes is not carried, so a missed run still shows as a gap.
 - **The Shield starts video gently too (Android agent 0.5.3):** the app passes the server's ease-in to its
   sender, which is now built from the RTNP commit that has `--video-ease-in`. An Android agent that reports
   0.5.3 or newer also runs Video conference in bursts, like the Pi.

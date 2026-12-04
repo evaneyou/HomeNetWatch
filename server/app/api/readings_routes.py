@@ -55,7 +55,7 @@ from app.schemas import (
     WifiObservationOut,
 )
 from app.services.stability import cell_quorum, service_status
-from app.synthetic import PRESETS, RETIRED_PRESETS
+from app.synthetic import PRESETS, RETIRED_PRESETS, SOFTWARE_REASON
 
 router = APIRouter(prefix="/api/v1")
 
@@ -706,7 +706,7 @@ def _synthetic_out(sample: SyntheticSample, monitor: Monitor, names: dict[str, s
     if sample.verdict == "pass":
         status, reason = "ok", "Within the round-trip, jitter, and loss limits."
     elif sample.verdict == "software":
-        status, reason = "software", "Software problem in the monitor. Not counted as a service failure."
+        status, reason = "software", SOFTWARE_REASON
     elif sample.verdict == "fail":
         status, reason = "fail", "Outside the round-trip, jitter, or loss limit."
     else:

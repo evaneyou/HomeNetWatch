@@ -177,17 +177,23 @@ Version: 8.5.0-2ubuntu10.6
 """
 
 
-def test_a_kernel_is_asked_about_once_by_its_source_package():
+def test_each_source_package_is_asked_about_once():
     sources = parse_dpkg_sources(KERNEL_STATUS)
-    assert sources["linux-oracle"] == "linux-meta-oracle-7.0"
-    assert sources["libssl3t64"] == "openssl"
+    assert sources["linux-oracle"] == ("linux-meta-oracle-7.0", "")
+    assert sources["libssl3t64"] == ("openssl", "3.0.13-0ubuntu3.6")
     assert "curl" not in sources
     names = advisory_names(parse_dpkg(KERNEL_STATUS), sources)
-    assert names["linux-oracle"] == "linux-oracle-7.0"
-    assert "linux-image-oracle" not in names
-    assert names["linux-image-7.0.0-1017-oracle"] == "linux-image-7.0.0-1017-oracle"
-    assert names["libssl3t64"] == "libssl3t64" and names["curl"] == "curl"
-    assert advisory_names({"linux-generic": "6.8.0-31.31"}, {"linux-generic": "linux-meta"}) == {"linux-generic": "linux"}
+    assert names == {
+        "linux-oracle": ("linux-oracle-7.0", "7.0.0-1017.21~24.04.1"),
+        "libssl3t64": ("openssl", "3.0.13-0ubuntu3.6"),
+        "curl": ("curl", "8.5.0-2ubuntu10.6"),
+    }
+    assert advisory_names({"linux-generic": "6.8.0-31.31"}, {"linux-generic": ("linux-meta", "")}) == {"linux-generic": ("linux", "6.8.0-31.31")}
+    shared = advisory_names(
+        {"libssl3t64": "3.0.13-1build1", "openssl": "3.0.13-1build1", "udev": "255.4-1", "libudev1": "255.4-1"},
+        {"libssl3t64": ("openssl", "3.0.13-1"), "openssl": ("openssl", "3.0.13-1"), "udev": ("systemd", ""), "libudev1": ("systemd", "")},
+    )
+    assert shared == {"openssl": ("openssl", "3.0.13-1"), "udev": ("systemd", "255.4-1")}
 
 
 def test_vulnerability_lookup_follows_every_page_and_uses_the_given_name():
@@ -219,7 +225,7 @@ def test_vulnerability_lookup_follows_every_page_and_uses_the_given_name():
     assert [row["id"] for row in found["linux-oracle"]] == ["A", "B", "C"]
     assert found["linux-oracle"][0]["summary"] == "nfsd: hold cl_lock"
     assert found["linux-oracle"][0]["risk"] == "high"
-    assert "linux-image-oracle" not in {query["package"]["name"] for query in asked}
+    assert {query["package"]["name"] for query in asked} == {"linux-oracle-7.0", "openssl", "curl"}
     assert [query.get("page_token") for query in asked if query["package"]["name"] == "linux-oracle-7.0"] == [None, "p2"]
 
 

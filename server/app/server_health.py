@@ -642,9 +642,9 @@ def parse_dpkg(text: str) -> dict[str, str]:
     return installed
 
 
-def parse_dpkg_sources(text: str) -> dict[str, str]:
-    """Source package of each binary package in a dpkg status file that names one."""
-    sources: dict[str, str] = {}
+def parse_dpkg_sources(text: str) -> dict[str, tuple[str, str]]:
+    """Source package of each binary package in a dpkg status file that names one, and its version when it differs."""
+    sources: dict[str, tuple[str, str]] = {}
     name = ""
     for line in text.splitlines():
         if line == "":
@@ -654,36 +654,38 @@ def parse_dpkg_sources(text: str) -> dict[str, str]:
         elif line.startswith("Source: ") and name:
             source = line.split(": ", 1)[1].split()
             if source:
-                sources[name] = source[0]
+                sources[name] = (source[0], source[1].strip("()") if len(source) > 1 else "")
     return sources
 
 
-KERNEL_META = "linux-meta"
+KERNEL_WRAPPERS = ("linux-meta", "linux-signed")  # packages that only point at or sign a kernel
 
 
-def advisory_names(installed: dict[str, str], sources: dict[str, str]) -> dict[str, str]:
-    """The name to ask the vulnerability database about, per installed package.
+def advisory_names(installed: dict[str, str], sources: dict[str, tuple[str, str]]) -> dict[str, tuple[str, str]]:
+    """The source package and version to ask the vulnerability database about, per installed package.
 
-    The database files kernel advisories under the kernel's source package (`linux-oracle-7.0`), while
-    the installed kernel packages (`linux-oracle`, `linux-image-oracle`) come from `linux-meta-oracle-7.0`.
-    Asking by the installed name finds another kernel line that happens to share it. So each kernel is
-    asked about once, by its source, on its shortest package; its other packages are left out. This relies
-    on the kernel package carrying the kernel's own version, as it does from Ubuntu 24.04 on.
+    The database files Ubuntu and Debian advisories under the source package (`openssl`, `linux-oracle-7.0`),
+    not under the packages built from it (`libssl3t64`, `linux-oracle`). Asking by the installed name finds
+    nothing, or for a kernel another kernel line that happens to share the name. So each source is asked about
+    once, and the answer goes to one of its packages: the one named like the source, or else the shortest name.
+    The other packages of that source are left out. A kernel's `linux-meta-*` and `linux-signed-*` packages count
+    as the kernel itself, which relies on them carrying the kernel's own version, as they do from Ubuntu 24.04 on.
     """
-    names: dict[str, str] = {}
-    kernels: dict[tuple[str, str], str] = {}
+    chosen: dict[tuple[str, str], str] = {}
+
+    def rank(name: str, source: str) -> tuple[bool, int, str]:
+        return (name != source, len(name), name)
+
     for name, version in installed.items():
-        source = sources.get(name, "")
-        if source != KERNEL_META and not source.startswith(KERNEL_META + "-"):
-            names[name] = name
-            continue
-        key = ("linux" + source[len(KERNEL_META) :], version)
-        held = kernels.get(key)
-        if held is None or (len(name), name) < (len(held), held):
-            kernels[key] = name
-    for (source, _version), name in kernels.items():
-        names[name] = source
-    return names
+        source, source_version = sources.get(name, (name, ""))
+        for wrapper in KERNEL_WRAPPERS:
+            if source == wrapper or source.startswith(wrapper + "-"):
+                source = "linux" + source[len(wrapper) :]
+        key = (source, source_version or version)
+        held = chosen.get(key)
+        if held is None or rank(name, source) < rank(held, source):
+            chosen[key] = name
+    return {name: key for key, name in chosen.items()}
 
 
 def parse_packages(text: str) -> dict[str, str]:
@@ -1185,13 +1187,13 @@ def fetch_vulns(
     ecosystem: str,
     client: httpx.Client,
     cache: Optional[dict[str, dict[str, Any]]] = None,
-    names: Optional[dict[str, str]] = None,
+    names: Optional[dict[str, tuple[str, str]]] = None,
 ) -> dict[str, list[dict[str, str]]]:
-    """Advisories per installed package. `names` gives the name to ask about; a package it leaves out is not asked."""
+    """Advisories per installed package. `names` gives the name and version to ask about; a package it leaves out is not asked."""
     cache = cache if cache is not None else {}
-    asked = names if names is not None else {name: name for name in installed}
+    asked = names if names is not None else {name: (name, version) for name, version in installed.items()}
     pending = [
-        (name, {"version": installed[name], "package": {"name": asked[name], "ecosystem": ecosystem}})
+        (name, {"version": asked[name][1], "package": {"name": asked[name][0], "ecosystem": ecosystem}})
         for name in installed
         if name in asked
     ]

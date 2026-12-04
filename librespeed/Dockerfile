@@ -1,5 +1,5 @@
 # Base images are pinned by digest; Dependabot (docker) proposes new digests.
-FROM debian:12-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
+FROM debian:12-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 
 ARG VERSION=1.4.0
 # SHA-256 of the release file for VERSION, as GitHub lists it on the release. Change both together.

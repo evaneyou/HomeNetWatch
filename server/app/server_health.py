@@ -658,7 +658,8 @@ def parse_dpkg_sources(text: str) -> dict[str, tuple[str, str]]:
     return sources
 
 
-KERNEL_WRAPPERS = ("linux-meta", "linux-signed")  # packages that only point at or sign a kernel
+KERNEL_META = "linux-meta"  # the packages that say which kernel a machine follows
+KERNEL_WRAPPERS = (KERNEL_META, "linux-signed")  # packages that only point at or sign a kernel
 
 
 def advisory_names(installed: dict[str, str], sources: dict[str, tuple[str, str]]) -> dict[str, tuple[str, str]]:
@@ -668,23 +669,37 @@ def advisory_names(installed: dict[str, str], sources: dict[str, tuple[str, str]
     not under the packages built from it (`libssl3t64`, `linux-oracle`). Asking by the installed name finds
     nothing, or for a kernel another kernel line that happens to share the name. So each source is asked about
     once, and the answer goes to one of its packages: the one named like the source, or else the shortest name.
-    The other packages of that source are left out. A kernel's `linux-meta-*` and `linux-signed-*` packages count
-    as the kernel itself, which relies on them carrying the kernel's own version, as they do from Ubuntu 24.04 on.
+    The other packages of that source are left out.
+
+    A kernel is asked about only through its `linux-meta-*` package, the kernel the machine follows. An older
+    kernel kept as a fallback, and tools built from a kernel source, would each add thousands of advisories
+    that do not apply to what runs. This relies on the meta package carrying the kernel's own version, as it
+    does from Ubuntu 24.04 on.
     """
+    rows: list[tuple[str, str, str, bool]] = []
+    kernels = {"linux"}
+    for name, version in installed.items():
+        source, source_version = sources.get(name, (name, ""))
+        meta = False
+        for wrapper in KERNEL_WRAPPERS:
+            if source == wrapper or source.startswith(wrapper + "-"):
+                source = "linux" + source[len(wrapper) :]
+                kernels.add(source)
+                meta = wrapper == KERNEL_META
+                break
+        rows.append((name, source, source_version or version, meta))
+
     chosen: dict[tuple[str, str], str] = {}
 
     def rank(name: str, source: str) -> tuple[bool, int, str]:
         return (name != source, len(name), name)
 
-    for name, version in installed.items():
-        source, source_version = sources.get(name, (name, ""))
-        for wrapper in KERNEL_WRAPPERS:
-            if source == wrapper or source.startswith(wrapper + "-"):
-                source = "linux" + source[len(wrapper) :]
-        key = (source, source_version or version)
-        held = chosen.get(key)
+    for name, source, version, meta in rows:
+        if source in kernels and not meta:
+            continue
+        held = chosen.get((source, version))
         if held is None or rank(name, source) < rank(held, source):
-            chosen[key] = name
+            chosen[(source, version)] = name
     return {name: key for key, name in chosen.items()}
 
 

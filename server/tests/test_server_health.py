@@ -166,6 +166,25 @@ Status: install ok installed
 Source: linux-signed-oracle-7.0
 Version: 7.0.0-1017.21~24.04.1
 
+Package: linux-image-7.0.0-1013-oracle
+Status: install ok installed
+Source: linux-signed-oracle-7.0
+Version: 7.0.0-1013.13~24.04.1
+
+Package: linux-modules-7.0.0-1017-oracle
+Status: install ok installed
+Source: linux-oracle-7.0
+Version: 7.0.0-1017.21~24.04.1
+
+Package: linux-tools-common
+Status: install ok installed
+Source: linux
+Version: 6.8.0-151.151
+
+Package: linux-base
+Status: install ok installed
+Version: 4.5ubuntu9
+
 Package: libssl3t64
 Status: install ok installed
 Source: openssl (3.0.13-0ubuntu3.6)
@@ -177,7 +196,7 @@ Version: 8.5.0-2ubuntu10.6
 """
 
 
-def test_each_source_package_is_asked_about_once():
+def test_each_source_package_is_asked_about_once_and_a_kernel_only_through_its_meta_package():
     sources = parse_dpkg_sources(KERNEL_STATUS)
     assert sources["linux-oracle"] == ("linux-meta-oracle-7.0", "")
     assert sources["libssl3t64"] == ("openssl", "3.0.13-0ubuntu3.6")
@@ -187,6 +206,7 @@ def test_each_source_package_is_asked_about_once():
         "linux-oracle": ("linux-oracle-7.0", "7.0.0-1017.21~24.04.1"),
         "libssl3t64": ("openssl", "3.0.13-0ubuntu3.6"),
         "curl": ("curl", "8.5.0-2ubuntu10.6"),
+        "linux-base": ("linux-base", "4.5ubuntu9"),
     }
     assert advisory_names({"linux-generic": "6.8.0-31.31"}, {"linux-generic": ("linux-meta", "")}) == {"linux-generic": ("linux", "6.8.0-31.31")}
     shared = advisory_names(
@@ -225,7 +245,7 @@ def test_vulnerability_lookup_follows_every_page_and_uses_the_given_name():
     assert [row["id"] for row in found["linux-oracle"]] == ["A", "B", "C"]
     assert found["linux-oracle"][0]["summary"] == "nfsd: hold cl_lock"
     assert found["linux-oracle"][0]["risk"] == "high"
-    assert {query["package"]["name"] for query in asked} == {"linux-oracle-7.0", "openssl", "curl"}
+    assert {query["package"]["name"] for query in asked} == {"linux-oracle-7.0", "openssl", "curl", "linux-base"}
     assert [query.get("page_token") for query in asked if query["package"]["name"] == "linux-oracle-7.0"] == [None, "p2"]
 
 

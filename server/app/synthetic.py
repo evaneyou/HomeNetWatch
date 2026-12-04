@@ -663,6 +663,71 @@ def _resolve_software_issue(db: Session, monitor: Any, run: SyntheticRun, link: 
         issue.resolved_at = _aware(when)
 
 
+def _sent_count(metrics: dict[str, Any]) -> Optional[int]:
+    """Packets the sender says it sent in a kept report, or None when the report has no count."""
+    report = (metrics or {}).get("report") or {}
+    flows = report.get("flows") or []
+    flow = flows[0] if flows and isinstance(flows[0], dict) else {}
+    sent = flow.get("sent")
+    if isinstance(sent, bool) or not isinstance(sent, (int, float)):
+        return None
+    return int(sent)
+
+
+def software_finding(sent: list[Optional[int]]) -> str:
+    """One sentence on where a stall happened, from what the sender counted in each blacked-out report."""
+    counted = [value for value in sent if value is not None]
+    if not counted:
+        return "No sender report was kept for this stall, so there is nothing to say where the packets stopped."
+    total = sum(counted)
+    if total == 0:
+        return (
+            "The sender on the agent sent no packets in these reports. The fault was in the sender itself: "
+            "it was running but not transmitting."
+        )
+    return (
+        f"The sender on the agent kept transmitting ({total} packets in {len(counted)} reports) and none came "
+        "back. The sender was working, so this one stream was dropped after it left the agent: by the home "
+        "gateway or the path, or at the receiver on the server."
+    )
+
+
+def software_evidence(db: Session, issue: Issue) -> Optional[dict[str, Any]]:
+    """What the stalled test itself reported while a test-fault issue was open, and what that shows."""
+    if issue.root_cause_stage != SOFTWARE or issue.monitor_id is None:
+        return None
+    match = None
+    for profile in db.scalars(select(SyntheticProfile)).all():
+        for link in LINKS:
+            if issue.title in _software_titles(profile.name, link):
+                match = (profile.slug, link)
+    if match is None:
+        return None
+    slug, link = match
+    since = _aware(issue.opened_at)
+    until = _aware(issue.resolved_at) if issue.resolved_at else datetime.now(timezone.utc)
+    samples = db.scalars(
+        select(SyntheticSample)
+        .join(SyntheticRun, SyntheticSample.run_id == SyntheticRun.id)
+        .where(
+            SyntheticRun.monitor_id == issue.monitor_id,
+            SyntheticRun.mode == "continuous",
+            SyntheticRun.profile_slug == slug,
+            SyntheticSample.link == link,
+            SyntheticSample.verdict == SOFTWARE,
+            SyntheticSample.recorded_at >= since,
+            SyntheticSample.recorded_at <= until,
+        )
+        .order_by(SyntheticSample.recorded_at)
+        .limit(60)
+    ).all()
+    rows = [
+        {"recorded_at": _aware(sample.recorded_at), "sent": _sent_count(sample.metrics), "loss_pct": sample.loss_pct}
+        for sample in samples
+    ]
+    return {"finding": software_finding([row["sent"] for row in rows]), "reports": rows}
+
+
 def classify_software(
     db: Session,
     monitor: Any,

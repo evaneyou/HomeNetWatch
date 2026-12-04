@@ -50,6 +50,32 @@ export default function IssueDetailPage() {
         </div>
       </div>
 
+      {issue.evidence ? (
+        <div className="panel">
+          <h2 style={{ marginTop: 0, fontSize: "1rem" }}>What the test reported</h2>
+          <p style={{ marginTop: 0 }}>{issue.evidence.finding}</p>
+          {issue.evidence.reports.length > 0 ? (
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>When</th>
+                  <th>Packets sent</th>
+                  <th>Lost</th>
+                </tr>
+              </thead>
+              <tbody>
+                {issue.evidence.reports.map((r) => (
+                  <tr key={r.recorded_at}>
+                    <td className="mono">{new Date(r.recorded_at).toLocaleString()}</td>
+                    <td className="mono">{r.sent ?? "not reported"}</td>
+                    <td className="mono">{r.loss_pct == null ? "—" : `${Math.round(r.loss_pct)}%`}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : null}
+        </div>
+      ) : (
       <div className="panel">
         <h2 style={{ marginTop: 0, fontSize: "1rem" }}>Recent failing results</h2>
         {issue.recent_failures.length === 0 ? (
@@ -81,6 +107,7 @@ export default function IssueDetailPage() {
           </table>
         )}
       </div>
+      )}
     </div>
   );
 }

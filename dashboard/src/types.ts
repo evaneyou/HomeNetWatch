@@ -266,6 +266,7 @@ export type Issue = {
   test_id: string | null;
   test_slug: string | null;
   recent_failures: Result[];
+  evidence?: { finding: string; reports: { recorded_at: string; sent: number | null; loss_pct: number | null }[] } | null;
 };
 
 export type DeviceSample = {

@@ -841,6 +841,19 @@ class InternetServiceSettingIn(BaseModel):
     cloudflare_interval_seconds: Optional[int] = Field(default=None, ge=900, le=86400)
 
 
+class IssueReportOut(BaseModel):
+    recorded_at: datetime
+    sent: Optional[int] = None
+    loss_pct: Optional[float] = None
+
+
+class IssueEvidenceOut(BaseModel):
+    """What a stalled test reported while its test-fault issue was open."""
+
+    finding: str
+    reports: list[IssueReportOut] = Field(default_factory=list)
+
+
 class IssueOut(BaseModel):
     id: UUID
     title: str
@@ -857,3 +870,4 @@ class IssueOut(BaseModel):
     test_id: Optional[UUID] = None
     test_slug: Optional[str] = None
     recent_failures: list[ResultOut] = Field(default_factory=list)
+    evidence: Optional[IssueEvidenceOut] = None

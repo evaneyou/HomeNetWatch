@@ -11,7 +11,7 @@ from sqlalchemy import select
 from app.auth import hash_password
 from app.internet_tests import ensure_internet_tests
 from app.models import Issue, IssueStatus, Monitor, SyntheticRun, SyntheticSample, User, UserRole
-from app.synthetic import build_report, idle_remote_desktop, is_blackout, is_tunnel_target, launch_plan, public_host, send_args
+from app.synthetic import build_report, idle_remote_desktop, is_blackout, is_tunnel_target, launch_plan, public_host, send_args, software_evidence, software_finding
 from conftest import login
 
 
@@ -740,6 +740,11 @@ def test_a_blackout_beside_a_healthy_check_is_a_software_issue(client, db, monit
     assert recovered.status_code == 200, recovered.text
     assert software_issue().status == IssueStatus.resolved
 
+    # The issue page gets what the stalled test reported. These reports carried no sent count.
+    evidence = software_evidence(db, software_issue())
+    assert evidence is not None and len(evidence["reports"]) == 12
+    assert evidence["finding"].startswith("No sender report was kept")
+
     real = _post_sample(client, monitor_token, alone.id, "wired", start, 0, 0, 100, False, 1)
     assert real.status_code == 200, real.text
     db.expire_all()
@@ -1350,3 +1355,10 @@ def test_a_video_job_is_sent_how_gently_to_start(client, db, monitor_token, monk
     # The run itself is not rewritten: the value is added on the way out.
     db.expire_all()
     assert db.get(SyntheticRun, video.id).options == stored
+
+
+def test_a_stall_says_whether_the_sender_was_transmitting():
+    sending = software_finding([500, 480, None])
+    assert "980 packets in 2 reports" in sending and "sender was working" in sending
+    assert "fault was in the sender itself" in software_finding([0, 0])
+    assert software_finding([]).startswith("No sender report was kept")

@@ -207,6 +207,13 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
 
 ### Fixed
 
+- **A stalled test now says why:** a "test stalled" issue named no cause, only that a restart was asked for, and its
+  page read "No recent failing results attached." The issue page now shows what the stalled test itself reported
+  (packets sent in each empty report) and what that means: a sender that kept transmitting points at the gateway,
+  path or receiver, a sender that sent nothing points at the sender. The old Video conference on Wi-Fi issues now
+  state their cause, found and fixed on November 27 (a restarted video flow's first frame made the home Wi-Fi
+  gateway drop the stream); none has been filed since. Migration `0058_test_fault_cause`.
+
 - **Server Health missed most package advisories and listed the wrong kernel ones:** the weekly check asked the
   vulnerability database about each installed package by name, but the database files Ubuntu and Debian advisories
   under the source package. A package named differently from its source (`libssl3t64` from `openssl`) was never

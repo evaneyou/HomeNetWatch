@@ -55,7 +55,7 @@ from app.schemas import (
     WifiObservationOut,
 )
 from app.services.stability import cell_quorum, service_status
-from app.synthetic import PRESETS, RETIRED_PRESETS, SOFTWARE_REASON
+from app.synthetic import PRESETS, RETIRED_PRESETS, SOFTWARE_REASON, software_evidence
 
 router = APIRouter(prefix="/api/v1")
 
@@ -1290,4 +1290,5 @@ def _issue_to_out(db: Session, issue: Issue, include_failures: bool) -> IssueOut
         test_id=issue.test_id,
         test_slug=test.slug if test else None,
         recent_failures=failures,
+        evidence=software_evidence(db, issue) if include_failures else None,
     )

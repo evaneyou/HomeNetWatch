@@ -207,6 +207,11 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
 
 ### Fixed
 
+- **Server Health listed the wrong kernel advisories:** the weekly check asked the vulnerability database about
+  the installed kernel package (`linux-oracle`), which there names a different kernel line, and read only the first
+  page of the answer. It now asks about the kernel's source package (`linux-oracle-7.0`), once per kernel, and reads
+  every page. Kernel summaries no longer open with "the following vulnerability has been resolved", which meant
+  fixed upstream and read as fixed on this server. The cached check is rebuilt on the next pass.
 - **"Stopped in the monitor" issues no longer fill the list:** one empty 10-second report opened an issue and the next good report closed it, so Home's Lately card counted the same check 13 times. A report from up to three minutes earlier also counted as proof that the link was fine, so an outage that hit several checks at once filed a test fault for each of them. A test fault is now filed only when a test has received nothing for a minute while another check on the same link kept measuring over that same minute, and "the same time" for a single report is within 15 seconds. The issue is renamed "<test> test on <link> stalled (a test fault, not the network)" and says in plain words that the network was fine. Migration `0057_test_fault_issues` removes the old ones that lasted under a minute and renames the rest.
 
 - **The dashboard no longer hangs on "Loading session…":** the session check now times out after 8 seconds and

@@ -39,8 +39,9 @@ HOT_SHARE = 0.9
 FORECAST_DAYS = 7
 FORECAST_FAR_DAYS = 365
 RISK_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3}
-PAYLOAD_VERSION = 2  # a cached check in an older shape is rebuilt on the next pass
-MAX_DETAILS = 600
+PAYLOAD_VERSION = 3  # a cached check in an older shape is rebuilt on the next pass
+MAX_DETAILS = 4000  # a kernel alone can list about 2,000 open advisories
+MAX_PAGES = 20  # pages of one vulnerability answer; each page holds up to 1,000 ids
 
 # How long each kind of row is kept, longest first. Matches services/retention.py. Measurements keep full
 # detail for 60 days, then hourly averages through 12 months and daily averages until they are deleted at 2 years.
@@ -641,6 +642,50 @@ def parse_dpkg(text: str) -> dict[str, str]:
     return installed
 
 
+def parse_dpkg_sources(text: str) -> dict[str, str]:
+    """Source package of each binary package in a dpkg status file that names one."""
+    sources: dict[str, str] = {}
+    name = ""
+    for line in text.splitlines():
+        if line == "":
+            name = ""
+        elif line.startswith("Package: "):
+            name = line.split(": ", 1)[1].strip()
+        elif line.startswith("Source: ") and name:
+            source = line.split(": ", 1)[1].split()
+            if source:
+                sources[name] = source[0]
+    return sources
+
+
+KERNEL_META = "linux-meta"
+
+
+def advisory_names(installed: dict[str, str], sources: dict[str, str]) -> dict[str, str]:
+    """The name to ask the vulnerability database about, per installed package.
+
+    The database files kernel advisories under the kernel's source package (`linux-oracle-7.0`), while
+    the installed kernel packages (`linux-oracle`, `linux-image-oracle`) come from `linux-meta-oracle-7.0`.
+    Asking by the installed name finds another kernel line that happens to share it. So each kernel is
+    asked about once, by its source, on its shortest package; its other packages are left out. This relies
+    on the kernel package carrying the kernel's own version, as it does from Ubuntu 24.04 on.
+    """
+    names: dict[str, str] = {}
+    kernels: dict[tuple[str, str], str] = {}
+    for name, version in installed.items():
+        source = sources.get(name, "")
+        if source != KERNEL_META and not source.startswith(KERNEL_META + "-"):
+            names[name] = name
+            continue
+        key = ("linux" + source[len(KERNEL_META) :], version)
+        held = kernels.get(key)
+        if held is None or (len(name), name) < (len(held), held):
+            kernels[key] = name
+    for (source, _version), name in kernels.items():
+        names[name] = source
+    return names
+
+
 def parse_packages(text: str) -> dict[str, str]:
     """Highest version of each package in an apt Packages file."""
     newest: dict[str, str] = {}
@@ -751,6 +796,15 @@ def risk_of(vuln: dict[str, Any]) -> str:
     return WORD_RISK.get(word, "low")
 
 
+# Every kernel advisory opens with this. It means fixed in upstream Linux, which reads as fixed here.
+KERNEL_BOILERPLATE = re.compile(r"^In the Linux kernel, the following vulnerability has been resolved:\s*", re.IGNORECASE)
+
+
+def advisory_summary(record: dict[str, Any]) -> str:
+    text = str(record.get("summary") or record.get("details") or "").strip()
+    return KERNEL_BOILERPLATE.sub("", text)[:240]
+
+
 def advisories_from_osv(
     results: list[dict[str, Any]],
     names: list[str],
@@ -767,7 +821,7 @@ def advisories_from_osv(
                 {
                     "id": str(vuln.get("id") or ""),
                     "risk": risk_of(full),
-                    "summary": str(full.get("summary") or full.get("details") or "")[:240],
+                    "summary": advisory_summary(full),
                 }
             )
         if rows:
@@ -1131,25 +1185,42 @@ def fetch_vulns(
     ecosystem: str,
     client: httpx.Client,
     cache: Optional[dict[str, dict[str, Any]]] = None,
+    names: Optional[dict[str, str]] = None,
 ) -> dict[str, list[dict[str, str]]]:
+    """Advisories per installed package. `names` gives the name to ask about; a package it leaves out is not asked."""
     cache = cache if cache is not None else {}
-    names = list(installed)
-    answers: list[tuple[list[str], list[dict[str, Any]]]] = []
-    for start in range(0, len(names), 100):
-        chunk = names[start : start + 100]
-        queries = [{"version": installed[name], "package": {"name": name, "ecosystem": ecosystem}} for name in chunk]
-        try:
-            response = client.post("https://api.osv.dev/v1/querybatch", json={"queries": queries})
-            response.raise_for_status()
-            answers.append((chunk, response.json().get("results") or []))
-        except (httpx.HTTPError, ValueError):
-            log.warning("vulnerability lookup failed for %s packages", len(chunk))
-    ids = [str(vuln.get("id") or "") for _chunk, results in answers for item in results for vuln in item.get("vulns") or []]
-    fetch_details(ids, client, cache)
-    found: dict[str, list[dict[str, str]]] = {}
-    for chunk, results in answers:
-        found.update(advisories_from_osv(results, chunk, cache))
-    return found
+    asked = names if names is not None else {name: name for name in installed}
+    pending = [
+        (name, {"version": installed[name], "package": {"name": asked[name], "ecosystem": ecosystem}})
+        for name in installed
+        if name in asked
+    ]
+    vulns: dict[str, dict[str, dict[str, Any]]] = {}
+    for _page in range(MAX_PAGES):
+        if not pending:
+            break
+        more: list[tuple[str, dict[str, Any]]] = []
+        for start in range(0, len(pending), 100):
+            chunk = pending[start : start + 100]
+            try:
+                response = client.post("https://api.osv.dev/v1/querybatch", json={"queries": [query for _name, query in chunk]})
+                response.raise_for_status()
+                results = response.json().get("results") or []
+            except (httpx.HTTPError, ValueError):
+                log.warning("vulnerability lookup failed for %s packages", len(chunk))
+                continue
+            for (name, query), item in zip(chunk, results):
+                for vuln in item.get("vulns") or []:
+                    vulns.setdefault(name, {}).setdefault(str(vuln.get("id") or ""), vuln)
+                token = item.get("next_page_token")
+                if token:
+                    more.append((name, {**query, "page_token": token}))
+        pending = more
+    if pending:
+        log.warning("vulnerability lookup stopped after %s pages for %s packages", MAX_PAGES, len(pending))
+    fetch_details([vuln_id for found in vulns.values() for vuln_id in found], client, cache)
+    order = list(vulns)
+    return advisories_from_osv([{"vulns": list(vulns[name].values())} for name in order], order, cache)
 
 
 def fetch_support(product: str, client: httpx.Client) -> list[dict[str, Any]]:
@@ -1166,7 +1237,8 @@ def fetch_support(product: str, client: httpx.Client) -> list[dict[str, Any]]:
 def os_package_group(title: str, root: Path, client: httpx.Client, cache: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """Packages of the operating system found under `root`, compared with that release's archive."""
     release = parse_os_release(_read(root / "etc" / "os-release"))
-    installed = parse_dpkg(_read(root / "var" / "lib" / "dpkg" / "status"))
+    status = _read(root / "var" / "lib" / "dpkg" / "status")
+    installed = parse_dpkg(status)
     name = release.get("PRETTY_NAME") or release.get("NAME") or "Linux"
     if not installed:
         return {"title": title, "note": name, "error": "The package list could not be read.", "packages": []}
@@ -1178,7 +1250,8 @@ def os_package_group(title: str, root: Path, client: httpx.Client, cache: dict[s
         ecosystem = f"Ubuntu:{version_id}:LTS" if "LTS" in name else f"Ubuntu:{version_id}"
     elif distro == "debian" and version_id:
         ecosystem = f"Debian:{version_id}"
-    vulns = fetch_vulns(installed, ecosystem, client, cache) if ecosystem else {}
+    names = advisory_names(installed, parse_dpkg_sources(status))
+    vulns = fetch_vulns(installed, ecosystem, client, cache, names) if ecosystem else {}
     return {"title": title, "note": name, "packages": package_rows(installed, newest, vulns)}
 
 
@@ -1265,7 +1338,8 @@ def refresh_advisories_live(db: Session, now: datetime, *, proc: Optional[Path] 
     proc = proc or host_proc()
     root = root or host_root()
     release = parse_os_release(_read(root / "etc" / "os-release"))
-    installed = parse_dpkg(_read(root / "var" / "lib" / "dpkg" / "status"))
+    status = _read(root / "var" / "lib" / "dpkg" / "status")
+    installed = parse_dpkg(status)
     os_name = release.get("PRETTY_NAME") or release.get("NAME") or "Linux"
     kernel = kernel_version(proc)
     error = ""
@@ -1285,7 +1359,7 @@ def refresh_advisories_live(db: Session, now: datetime, *, proc: Optional[Path] 
                     newest = fetch_newest(release.get("ID", "ubuntu"), codename, client)
                 if version_id:
                     ecosystem = f"Ubuntu:{version_id}:LTS" if "LTS" in os_name else f"Ubuntu:{version_id}"
-                    vulns = fetch_vulns(installed, ecosystem, client, cache)
+                    vulns = fetch_vulns(installed, ecosystem, client, cache, advisory_names(installed, parse_dpkg_sources(status)))
             for build in (
                 lambda: postgres_group(db, client, today),
                 lambda: python_group(client, cache, today),

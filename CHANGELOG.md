@@ -213,6 +213,14 @@ First stable release. HomeNetWatch leaves alpha after two months in production.
 
 ### Fixed
 
+- **Network alerts say where the problem is:** a slow path to the server was announced as "ISP / Wired link is
+  degraded" or "ISP / Wi-Fi link is degraded", and quoted the latest check, which was often normal again by then
+  ("87 ms, within 100% of the recent normal"). The new fault locator (`server/app/fault_locator.py`) decides the place
+  first: one link slow while the other is normal is that link (Wi-Fi or Ethernet), never the ISP; both links slow are
+  placed by the server traceroute taken during the slowdown, compared hop by hop with earlier traces (home router,
+  the ISP, a network beyond it, or the server's network); a slow server path while every web service is normal is
+  the route to the server only. When nothing pins it down the alert says so. Each alert quotes how many checks were
+  over the limit and the worst one.
 - **A stalled test now says why:** a "test stalled" issue named no cause, only that a restart was asked for, and its
   page read "No recent failing results attached." The issue page now shows what the stalled test itself reported
   (packets sent in each empty report) and what that means: a sender that kept transmitting points at the gateway,

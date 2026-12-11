@@ -21,7 +21,8 @@ from typing import Callable, Optional
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app import telegram
+from app import fault_locator, telegram
+from app.path_enrich import enrich_hops
 from app.models import (
     AlertEvent,
     ApInventory,
@@ -37,6 +38,7 @@ from app.models import (
     SyntheticSample,
     TelegramSetting,
     Test,
+    TestKind,
     TestResult,
     WifiObservation,
 )
@@ -100,6 +102,10 @@ def _link_label(kind: str) -> str:
 
 def _utc(value: datetime) -> str:
     return value.astimezone(timezone.utc).strftime("%H:%M UTC")
+
+
+# Looks up hop networks (cached) so a slowdown can be placed in the ISP or beyond it. Tests set it to None.
+TRACE_ENRICH: Optional[Callable] = enrich_hops
 
 
 @dataclass
@@ -202,6 +208,7 @@ def network_conditions(
         .where(Test.enabled.is_(True))
     ).all()
     path: dict[tuple, dict[str, Test]] = {}
+    traces: dict[tuple, Test] = {}
     web: dict[tuple, list[Test]] = {}
     speed: dict[tuple, Test] = {}
     monitors: dict = {}
@@ -222,6 +229,8 @@ def network_conditions(
         slot = (monitor.id, kind, monitor.name)
         if test.slug in ("http-path", "icmp-path"):
             path.setdefault(slot, {})[test.slug] = test
+        elif test.slug == "mtr-path" and test.kind == TestKind.mtr:
+            traces[slot] = test
         elif test.slug == "librespeed":
             speed[slot] = test
         elif test.slug.startswith("http-"):
@@ -230,6 +239,7 @@ def network_conditions(
     for monitor_id, monitor in monitors.items():
         name = monitor.name
         link_states: dict[str, dict] = {}
+        facts: dict[str, fault_locator.LinkFacts] = {}
         for kind in sorted(monitor_kinds.get(monitor_id, set())):
             link = "wireless" if kind == "wifi" else "wired"
             tests = path.get((monitor_id, kind, name), {})
@@ -246,19 +256,6 @@ def network_conditions(
             degraded_tests = [test for test in tests.values() if test.stable_status == ResultStatus.degraded]
             is_degraded = bool(degraded_tests and not down_tests)
             deg_since = min((test.state_since for test in degraded_tests if test.state_since), default=None) if is_degraded else None
-            deg_reason = ""
-            if is_degraded:
-                for probe in degraded_tests:
-                    latest_reason = db.scalar(
-                        select(TestResult.status_reason)
-                        .where(TestResult.test_id == probe.id)
-                        .order_by(TestResult.started_at.desc())
-                        .limit(1)
-                    )
-                    if latest_reason:
-                        deg_reason = f" {latest_reason}"
-                        break
-
             services = web.get((monitor_id, kind, name), [])
             failing_services = [test for test in services if test.stable_status == ResultStatus.fail]
             is_services_bad = len(services) >= 3 and len(failing_services) * 100 >= len(services) * 40
@@ -271,11 +268,20 @@ def network_conditions(
                 "bw_bad": bool(bw and bw.bad),
                 "degraded": is_degraded,
                 "deg_since": deg_since,
-                "deg_reason": deg_reason,
+                "degraded_tests": degraded_tests,
                 "services_bad": is_services_bad,
                 "services_failing": len(failing_services),
                 "services_total": len(services),
             }
+            facts[kind] = fault_locator.LinkFacts(
+                kind=kind,
+                tests=degraded_tests or list(tests.values()),
+                web=services,
+                down=is_down,
+                degraded=is_degraded,
+                since=deg_since,
+                trace=traces.get((monitor_id, kind, name)),
+            )
 
         wired_st = link_states.get("wired")
         wifi_st = link_states.get("wifi")
@@ -332,15 +338,14 @@ def network_conditions(
 
         # Level 2c: Both links path-degraded -> single WAN degraded alert
         if wired_st and wifi_st and wired_st["degraded"] and wifi_st["degraded"] and not wired_st["down"] and not wifi_st["down"]:
-            since = min((s for s in (wired_st["deg_since"], wifi_st["deg_since"]) if s is not None), default=None)
-            reason = wired_st["deg_reason"] or wifi_st["deg_reason"]
+            verdict = fault_locator.locate(db, monitor, facts, ["wired", "wifi"], now, enrich=TRACE_ENRICH)
             out.append(
                 Condition(
                     key=f"net-degraded:{monitor_id}:wan",
                     category="network",
                     severity="warning",
-                    title=f"Upstream ISP path is degraded on both Wired and Wi-Fi ({name})",
-                    detail=f"{name} is seeing sustained high latency, jitter, or packet loss across both links.{reason}" + (f" Since {_utc(since)}." if since else ""),
+                    title=verdict.title,
+                    detail=verdict.detail,
                     debounce_s=300,
                 )
             )
@@ -384,14 +389,14 @@ def network_conditions(
                     suppressed_links.add((monitor_id, link))
                 continue
             if st["degraded"]:
-                since = st["deg_since"]
+                verdict = fault_locator.locate(db, monitor, facts, [kind], now, enrich=TRACE_ENRICH)
                 out.append(
                     Condition(
                         key=f"net-degraded:{monitor_id}:{kind}",
                         category="network",
                         severity="warning",
-                        title=f"ISP / {_link_label(kind)} link is degraded",
-                        detail=f"{name} is seeing sustained high latency, jitter, or packet loss on the {_link_label(kind)} path.{st['deg_reason']}" + (f" Since {_utc(since)}." if since else ""),
+                        title=verdict.title,
+                        detail=verdict.detail,
                         debounce_s=300,
                     )
                 )

@@ -4,7 +4,7 @@ export default function AboutPage() {
   return (
     <div>
       <h1 className="page-title">About</h1>
-      <p className="page-sub">HomeNetWatch v0.6</p>
+      <p className="page-sub">HomeNetWatch v1.0</p>
 
       <section className="panel">
         <h2>Overview</h2>
@@ -26,10 +26,10 @@ export default function AboutPage() {
       <section className="panel">
         <h2>Version history</h2>
         <p>
-          The current release is <span className="mono">v0.6</span>, dated 30 October 2026. The
-          initial nine-day alpha build concluded with release <span className="mono">v0.2</span> on
-          14 October 2026, following the first release, <span className="mono">v0.1</span>, the day
-          before. HomeNetWatch follows semantic versioning and is still pre-1.0.
+          The current release is <span className="mono">v1.0</span>, dated 11 December 2026, the
+          first stable release. The initial nine-day alpha build concluded with release{" "}
+          <span className="mono">v0.2</span> on 14 October 2026, following the first release,{" "}
+          <span className="mono">v0.1</span>, the day before. HomeNetWatch follows semantic versioning.
         </p>
         <Link to="/about/history">Open version history</Link>
       </section>
@@ -55,8 +55,22 @@ export function VersionHistoryPage() {
     <div>
       <h1 className="page-title">Version history</h1>
       <p className="page-sub">
-        Notable changes to HomeNetWatch. The current version is <span className="mono">v0.6</span>.
+        Notable changes to HomeNetWatch. The current version is <span className="mono">v1.0</span>.
       </p>
+
+      <section className="panel">
+        <h2>
+          v1.0 <span className="muted">11 December 2026</span>
+        </h2>
+
+        <ul className="about-list">
+          <li>The first stable release: HomeNetWatch leaves alpha after two months in production.</li>
+          <li>Hardened security: the API runs as a non-root user, each secret has its own key, sessions can be ended, security events are audited, and CI scans dependencies and git history for leaks.</li>
+          <li>A scheduled Cloudflare Speed Test, as often as every 15 minutes, now feeds the KPI internet speed, and health rows show a row of ticks on a time axis.</li>
+          <li>Steadier agents: the Pi rejoins Wi-Fi and restarts a dead tunnel by itself, real-time flows no longer freeze or drop, and the Android agent can update itself with the owner's OK.</li>
+          <li>A redesigned landing page, a guest view that blurs identifying details, and raw measurements kept for 60 days with hourly averages for a year.</li>
+        </ul>
+      </section>
 
       <section className="panel">
         <h2>

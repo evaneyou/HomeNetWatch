@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-This project is pre-1.0. Security fixes are made on the latest release and on `main`.
+Security fixes are made on the latest release and on `main`.
 
 | Version | Supported |
 |---------|-----------|

@@ -10,6 +10,10 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
 
 ## [Unreleased]
 
+## [1.0] - 2026-12-11
+
+First stable release. HomeNetWatch leaves alpha after two months in production.
+
 ### Security
 
 - **Old-style agent keys are no longer accepted:** every agent key is now stored as SHA-256, so the bcrypt lookup
@@ -96,6 +100,8 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
 
 ### Changed
 
+- **Landing page: where AI fits:** the band that said no language model reads the logs now says that a frontier LLM
+  (Google Gemini) does the on-demand root-cause analysis, after deterministic correlation.
 - **Video conference runs in bursts on the Pi:** the continuous Video conference check sends for 75 seconds
   every 5 minutes, in place of all day, which about halves the data the Pi's checks move. The server leaves the
   job out of the agent's assignment between bursts (`BURSTS` in `app/synthetic.py`). A first try was switched off
@@ -502,6 +508,7 @@ First release.
 
 - iperf3 bandwidth checks. Bandwidth Test is the throughput check.
 
+[1.0]: https://github.com/evaneyou/homenetwatch/releases/tag/v1.0
 [0.6]: https://github.com/evaneyou/homenetwatch/releases/tag/v0.6
 [0.5]: https://github.com/evaneyou/homenetwatch/releases/tag/v0.5
 [0.4]: https://github.com/evaneyou/homenetwatch/releases/tag/v0.4

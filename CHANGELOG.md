@@ -10,6 +10,13 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
 
 ## [Unreleased]
 
+### Fixed
+
+- **Airwaves clients: the 0.8.23 rule dropped real devices (Pi agent 0.8.24):** 0.8.23 decided whether a device was
+  on the network from Kismet's `dot11.client.type`, which a real capture shows is 0 even for connected devices, so
+  it kept two probing phones and dropped every real client. A device now counts when it has an entry for the access
+  point in its client map and has carried data packets; a device that only probes has neither.
+
 ## [1.0] - 2026-12-11
 
 First stable release. HomeNetWatch leaves alpha after two months in production.

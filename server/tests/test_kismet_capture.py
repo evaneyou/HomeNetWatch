@@ -359,14 +359,19 @@ def test_rf_capture_is_idempotent_and_keeps_trusted_clients(client, db, monitor_
 
 
 def test_a_device_only_heard_near_a_trusted_ap_is_not_its_client():
+    """Shapes taken from a real capture: Kismet leaves dot11.client.type at 0 for devices that are on the network."""
     view = _load("kismet_view_joined", "kismet_view.py")
-    joined_map = {"dot11.device.client_map": {AP.upper(): {"dot11.client.type": 4}}}
-    elsewhere = {"dot11.device.client_map": {"AA:BB:CC:DD:EE:99": {"dot11.client.type": 4}}}
-    probe_only = {"dot11.device.client_map": {AP: {"dot11.client.type": 0}}}
-    assert view.joined("wi-fi client", joined_map, AP) is True
-    # Connected to a neighbour's access point, only probing ours.
-    assert view.joined("wi-fi client", elsewhere, AP) is False
-    assert view.joined("wi-fi device", probe_only, AP) is False
-    # No client map at all (older Kismet): fall back on the device type.
-    assert view.joined("wi-fi device", {}, AP) is False
-    assert view.joined("wi-fi client", {}, AP) is True
+    on_network = {"dot11.device.client_map": {AP.upper(): {"dot11.client.type": 0}}}
+    elsewhere = {"dot11.device.client_map": {"AA:BB:CC:DD:EE:99": {"dot11.client.type": 0}}}
+    # A streaming box, a thermostat, a wired device relayed by the access point: in the map, carrying data.
+    assert view.joined("wi-fi client", on_network, AP, 543) is True
+    assert view.joined("wi-fi device", on_network, AP, 67) is True
+    assert view.joined("wi-fi bridged", on_network, AP, 1484) is True
+    # A phone probing with a private address: no map, no data.
+    assert view.joined("wi-fi client", {}, AP, 0) is False
+    assert view.joined("wi-fi client", on_network, AP, 0) is False
+    # On a neighbour's access point, only naming ours.
+    assert view.joined("wi-fi client", elsewhere, AP, 900) is False
+    # No client map at all (older Kismet): the device type decides, and it must still have carried data.
+    assert view.joined("wi-fi client", {}, AP, 12) is True
+    assert view.joined("wi-fi device", {}, AP, 12) is False

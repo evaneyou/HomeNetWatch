@@ -22,7 +22,7 @@ dependencies = [
   "pydantic-settings>=2.6.0",
   "python-multipart>=0.0.17",
   "passlib[bcrypt]>=1.7.4",
-  "bcrypt<4.1",
+  "bcrypt<5.2",
   "itsdangerous>=2.2.0",
   "httpx>=0.28.0",
   "cryptography>=44.0.0",

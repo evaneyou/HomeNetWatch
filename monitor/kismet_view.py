@@ -115,28 +115,22 @@ def _signal(device: dict) -> float:
     return last if last is not None else -100.0
 
 
-# Kismet's dot11.client.type for a device that has exchanged traffic through an access point:
-# from the distribution system, to it, between two of them, or an established association.
-JOINED_TYPES = {1, 2, 3, 4}
+def joined(kind: str, dot11: dict, bssid: str, data_packets: int = 0) -> bool:
+    """True when the device is on the network behind `bssid`, not only heard near it.
 
-
-def joined(kind: str, dot11: dict, bssid: str) -> bool:
-    """True when the device is connected to `bssid`, not only heard near it.
-
-    Kismet sets last_bssid from any frame naming an access point, so a neighbour's device that probes
-    for the network or fails to join it gets the same last_bssid as one that is really on it. Its
-    client map says which access points it has actually passed traffic through.
+    Kismet sets last_bssid from any frame naming an access point, so a device that only probes for
+    the network gets the same last_bssid as one that is really on it. What tells them apart, on a
+    real capture: a device on the network has an entry for the access point in its client map and
+    has carried data packets; a prober has neither. Kismet leaves dot11.client.type at 0 for real
+    clients, so the type says nothing (agent 0.8.23 relied on it and dropped every real device).
     """
+    if data_packets <= 0:
+        return False
     client_map = dot11.get("dot11.device.client_map")
     if isinstance(client_map, dict) and client_map:
-        for key, entry in client_map.items():
-            if _mac(key) != bssid or not isinstance(entry, dict):
-                continue
-            value = entry.get("dot11.client.type")
-            return isinstance(value, (int, float)) and int(value) in JOINED_TYPES
-        return False
-    # An older Kismet without a client map: its device type says whether it is associated anywhere.
-    return "client" in kind
+        return any(_mac(key) == bssid and isinstance(entry, dict) for key, entry in client_map.items())
+    # No client map at all (an older Kismet): its device type says whether it talks through an access point.
+    return "client" in kind or "bridged" in kind
 
 
 def _dot11(device: dict) -> dict:
@@ -215,7 +209,7 @@ def map_devices(devices: list[dict]) -> dict[str, list[dict]]:
                 "retries": _count(dot11, "dot11.device.num_retries"),
                 "disconnects": _count(dot11, "dot11.device.client_disconnects"),
                 "probed_ssids": _probed_ssids(dot11),
-                "associated": joined(kind, dot11, bssid),
+                "associated": joined(kind, dot11, bssid, _count(device, "kismet.device.base.packets.data") or 0),
             }
         )
     return {"aps": aps, "clients": clients}

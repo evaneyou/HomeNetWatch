@@ -256,7 +256,7 @@ tests go to your own server over the WireGuard tunnel.
 
 The project follows [Semantic Versioning](https://semver.org/). Since 1.0, breaking changes come only
 with a new major version. The version is in [`VERSION`](./VERSION) and history is in
-[`CHANGELOG.md`](./CHANGELOG.md). The Pi agent (`0.8.23`, `AGENT_VERSION` in `monitor/agent_state.py`) and
+[`CHANGELOG.md`](./CHANGELOG.md). The Pi agent (`0.8.24`, `AGENT_VERSION` in `monitor/agent_state.py`) and
 the Android TV agent (`0.5.3`, `versionName` in `android/app/build.gradle.kts`) carry their own versions,
 reported to the server.
 

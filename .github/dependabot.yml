@@ -9,6 +9,9 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # bcrypt stays below 4.1: passlib 1.7.4 breaks with newer bcrypt.
+      # Lift this only after password hashing moves off passlib.
+      - dependency-name: "bcrypt"
     groups:
       server-python:
         patterns: ["*"]

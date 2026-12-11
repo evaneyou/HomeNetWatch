@@ -307,6 +307,8 @@ def post_rf_capture(
         bssid = client.bssid.lower()
         if bssid not in trusted:
             continue
+        if client.associated is False:
+            continue  # a nearby device that only probed for or failed to join the network: not a client
         mac = client.mac.lower()
         seen = datetime.fromtimestamp(client.last_seen, timezone.utc) if client.last_seen else captured
         opened = datetime.fromtimestamp(client.first_seen, timezone.utc) if client.first_seen else None

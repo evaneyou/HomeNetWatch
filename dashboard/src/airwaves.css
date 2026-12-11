@@ -513,6 +513,50 @@
   font-weight: 700;
 }
 
+/* A trusted network: tinted, outlined in mint and badged, so the owner's own Wi-Fi stands out. */
+.app-shell .airwaves.aw .air-list-item.is-trusted {
+  margin: 6px 0;
+  padding: 0 12px;
+  border: 1px solid rgb(79 209 181 / 45%);
+  border-radius: 12px;
+  background: rgb(79 209 181 / 8%);
+}
+
+.app-shell .airwaves.aw .air-ap-row .air-row-device {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.app-shell .airwaves.aw .air-trusted-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px 2px 7px;
+  border-radius: 999px;
+  background: #4fd1b5;
+  color: #0d1220;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.app-shell .airwaves.aw .air-trusted-badge svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.app-shell .airwaves.aw .air-group.is-trusted {
+  color: #4fd1b5;
+}
+
 .app-shell .airwaves.aw .air-ap-row .air-row-signal {
   display: flex;
   align-items: center;

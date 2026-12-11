@@ -420,5 +420,5 @@ def test_degraded_link_and_airwave_security_issues_are_announced(db):
     db.commit()
     alerts.run_cycle(db, now=later, sender=out)
     text = "\n".join(out.about(monitor.name))
-    assert "link is degraded" in text
+    assert "is slow to the server on the" in text
     assert "Wi-Fi security alert" in text

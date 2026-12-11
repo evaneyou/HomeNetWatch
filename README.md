@@ -12,8 +12,8 @@
   <a href="https://github.com/evaneyou/homenetwatch/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/evaneyou/homenetwatch/actions/workflows/ci.yml/badge.svg" /></a>
   <a href="https://github.com/evaneyou/homenetwatch/actions/workflows/android.yml"><img alt="Android agent" src="https://github.com/evaneyou/homenetwatch/actions/workflows/android.yml/badge.svg" /></a>
   <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg" /></a>
-  <img alt="Version" src="https://img.shields.io/badge/version-0.6-informational" />
-  <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-orange" />
+  <img alt="Version" src="https://img.shields.io/badge/version-1.0-informational" />
+  <img alt="Status: stable" src="https://img.shields.io/badge/status-stable-brightgreen" />
 </p>
 
 <p align="center">
@@ -254,10 +254,10 @@ tests go to your own server over the WireGuard tunnel.
 
 ## Versioning
 
-The project follows [Semantic Versioning](https://semver.org/) and is pre-1.0, so minor releases may
-include breaking changes. The version is in [`VERSION`](./VERSION) and history is in
+The project follows [Semantic Versioning](https://semver.org/). Since 1.0, breaking changes come only
+with a new major version. The version is in [`VERSION`](./VERSION) and history is in
 [`CHANGELOG.md`](./CHANGELOG.md). The Pi agent (`0.8.22`, `AGENT_VERSION` in `monitor/agent_state.py`) and
-the Android TV agent (`0.5.0`, `versionName` in `android/app/build.gradle.kts`) carry their own versions,
+the Android TV agent (`0.5.3`, `versionName` in `android/app/build.gradle.kts`) carry their own versions,
 reported to the server.
 
 ## Contributing

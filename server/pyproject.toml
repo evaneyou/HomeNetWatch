@@ -1,13 +1,13 @@
 [project]
 name = "hns-server"
-version = "0.6"
+version = "1.0"
 description = "HomeNetWatch central server"
 readme = "README.md"
 license = "MIT"
 authors = [{ name = "Evan You" }]
 requires-python = ">=3.12"
 classifiers = [
-  "Development Status :: 3 - Alpha",
+  "Development Status :: 5 - Production/Stable",
   "Framework :: FastAPI",
   "Intended Audience :: Information Technology",
   "Programming Language :: Python :: 3.12",

@@ -223,22 +223,25 @@ function start(link: FlowLink): string {
   return link === "wired" ? NODE.piWired : NODE.piWifi;
 }
 
-function tunnelEnd(link: FlowLink): string {
-  return link === "wired" ? NODE.tunnelWired : NODE.tunnelWifi;
+/** An Android agent has one tunnel, to the first hub (10.7.0.1), though it runs over Wi-Fi. */
+function tunnelEnd(link: FlowLink, android = false): string {
+  return android || link === "wired" ? NODE.tunnelWired : NODE.tunnelWifi;
 }
 
 /**
  * The hops a check takes out to its destination, left to right. The return trip
  * is the same hops reversed, so only the way out is described.
  */
-export function pathsFor(test: FlowTest): FlowPath[] {
+export function pathsFor(test: FlowTest, android = false): FlowPath[] {
   const home = [start(test.link), NODE.router, NODE.internet];
-  if (test.route === "tunnel") return [{ nodes: [...home, tunnelEnd(test.link), NODE.services], role: "data" }];
+  if (test.route === "tunnel") return [{ nodes: [...home, tunnelEnd(test.link, android), NODE.services], role: "data" }];
   if (test.route === "web") return [{ nodes: [...home, NODE.web], role: "data" }];
   const direct: FlowPath = { nodes: [...home, NODE.serverDirect], role: "data" };
   // The payload and the signalling end at the same service: the payload over the public address,
   // the signalling through the tunnel.
-  return test.application ? [direct, { nodes: [...home, tunnelEnd(test.link), NODE.serverDirect], role: "control" }] : [direct];
+  return test.application
+    ? [direct, { nodes: [...home, tunnelEnd(test.link, android), NODE.serverDirect], role: "control" }]
+    : [direct];
 }
 
 export function edgeId(from: string, to: string): string {

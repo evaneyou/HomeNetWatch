@@ -18,6 +18,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import { useMemo, useState } from "react";
 import { isAnonymized, shownAnon } from "../anonymized";
+import { isAndroid } from "../deviceType";
 import { EDGE_IDS, NODE, SCAN_EDGE, edgeId, hostOf, hostsOf, pathsFor, type FlowLink, type FlowTest } from "../flowPaths";
 import type { MonitorAdmin, MonitorDetail, RfOverview } from "../types";
 
@@ -46,7 +47,7 @@ type FlowNodeType = Node<FlowNodeData, "box">;
 type Pulse = { role: "data" | "control"; color: string };
 type RouteEdgeData = { label: string; pulses: Pulse[]; dim: boolean; scan?: boolean };
 
-type FrameData = { label: string; kind: "zone" | "agent" };
+type FrameData = { label: string; kind: "zone" | "agent"; dim?: boolean };
 type FrameNodeType = Node<FrameData, "frame">;
 type RouteEdgeType = Edge<RouteEdgeData, "route">;
 
@@ -293,7 +294,7 @@ function Pulse({ route }: { route: Route }) {
  * Draws every selected flow's pulses over the diagram, in the diagram's own coordinates so they follow
  * pan and zoom. Each flow gets its own place in the cycle, so flows that share a stretch do not overlap.
  */
-function FlowPulses({ flows }: { flows: FlowTest[] }) {
+function FlowPulses({ flows, android }: { flows: FlowTest[]; android: boolean }) {
   const nodes = useNodes();
   const routes = useMemo(() => {
     const boxes = new Map<string, Box>();
@@ -307,7 +308,7 @@ function FlowPulses({ flows }: { flows: FlowTest[] }) {
     }
     const built: Route[] = [];
     flows.forEach((flow, index) => {
-      for (const path of pathsFor(flow)) {
+      for (const path of pathsFor(flow, android)) {
         const known = path.nodes.map((id) => boxes.get(id));
         if (known.some((box) => !box)) continue;
         const { d, length } = routeGeometry(known as Box[]);
@@ -380,7 +381,7 @@ function RouteEdge(props: EdgeProps<RouteEdgeType>) {
 
 function FrameBox({ data }: NodeProps<FrameNodeType>) {
   return (
-    <div className={`flow-frame kind-${data.kind}`}>
+    <div className={`flow-frame kind-${data.kind}${data.dim ? " is-dim" : ""}`}>
       <span>{data.label}</span>
     </div>
   );
@@ -401,52 +402,152 @@ const EDGE_LABEL: Record<string, string> = {
   [SCAN_EDGE]: "Scans",
 };
 
-type Spec = { id: string; x: number; y: number; tone: Tone; title: string; lines: string[]; passive?: boolean };
+type Spec = {
+  id: string;
+  x: number;
+  y: number;
+  tone: Tone;
+  title: string;
+  lines: string[];
+  passive?: boolean;
+  /** A box for another agent in the same home: drawn dimmed, never on a flow's path. */
+  other?: MonitorAdmin;
+  /** The agent box this belongs to, for its frame. */
+  agent?: string;
+};
 
-function specs(monitor: MonitorDetail | undefined, rf: RfOverview | null | undefined): Spec[] {
-  const name = monitor?.name || "Pi";
+/** Another agent's box: `other:<agent id>:wired` or `other:<agent id>:wifi`. */
+function otherId(agentId: string, link: FlowLink): string {
+  return `other:${agentId}:${link}`;
+}
+
+type HomeAgent = { id: string; name: string; android: boolean; selected: boolean; admin?: MonitorAdmin };
+
+/** The selected agent and every other agent in the same home, Raspberry Pis first, each keeping its place. */
+function homeAgents(monitor: MonitorDetail | undefined, others: MonitorAdmin[]): HomeAgent[] {
+  const me: HomeAgent = {
+    id: monitor?.id ?? "selected",
+    name: monitor?.name || "Pi",
+    android: isAndroid(monitor?.platform),
+    selected: true,
+  };
+  const rest = others
+    .filter((item) => item.id !== me.id)
+    .map((item): HomeAgent => ({ id: item.id, name: item.name, android: isAndroid(item.platform), selected: false, admin: item }));
+  return [me, ...rest].sort((left, right) => Number(left.android) - Number(right.android) || left.name.localeCompare(right.name));
+}
+
+const AGENT_GAP = 70;
+
+function specs(
+  monitor: MonitorDetail | undefined,
+  rf: RfOverview | null | undefined,
+  others: MonitorAdmin[] = [],
+): Spec[] {
   const clean = (lines: (string | null | undefined)[]) => lines.filter((line): line is string => Boolean(line));
+  const list: Spec[] = [];
+  const androidInHome = homeAgents(monitor, others).some((agent) => agent.android);
+  let y = 10;
+  for (const agent of homeAgents(monitor, others)) {
+    const name = agent.name;
+    if (agent.selected && agent.android) {
+      list.push({
+        id: NODE.piWifi,
+        x: 0,
+        y,
+        tone: "wifi",
+        title: `${name} · Wi-Fi`,
+        lines: clean(["NVIDIA Shield · Android", monitor?.wifi_link_iface ? `Wi-Fi client ${monitor.wifi_link_iface}` : "Wi-Fi client", monitor?.tunnel_address]),
+        agent: agent.id,
+      });
+      y += NODE_H + AGENT_GAP;
+    } else if (agent.selected) {
+      list.push(
+        {
+          id: NODE.piWired,
+          x: 0,
+          y,
+          tone: "wired",
+          title: `${name} · Wired`,
+          lines: clean([monitor?.wired_iface ? `Ethernet ${monitor.wired_iface}` : "Ethernet", monitor?.tunnel_address]),
+          agent: agent.id,
+        },
+        {
+          id: NODE.piWifi,
+          x: 0,
+          y: y + 220,
+          tone: "wifi",
+          title: `${name} · Wi-Fi`,
+          lines: clean([
+            monitor?.wifi_link_iface ? `Wi-Fi client ${monitor.wifi_link_iface}` : "Wi-Fi client",
+            monitor?.wireless_tunnel_address,
+          ]),
+          agent: agent.id,
+        },
+        {
+          id: NODE.piRadio,
+          x: 0,
+          y: y + 340,
+          tone: "neutral",
+          passive: true,
+          title: `${name} · Monitor radio`,
+          lines: clean([monitor?.wifi_radio_iface ? `Monitor mode ${monitor.wifi_radio_iface}` : "Monitor mode", "Wi-Fi scans"]),
+          agent: agent.id,
+        },
+        {
+          id: NODE.nearby,
+          x: 250,
+          y: y + 340,
+          tone: "neutral",
+          passive: true,
+          title: "Nearby Wi-Fi networks",
+          lines: clean([
+            rf ? `${rf.bands.reduce((total, band) => total + band.ap_count, 0)} networks heard` : "",
+            "Scanned, never joined",
+          ]),
+        },
+      );
+      y += 340 + NODE_H + AGENT_GAP;
+    } else if (agent.android) {
+      list.push({
+        id: otherId(agent.id, "wifi"),
+        x: 0,
+        y,
+        tone: "wifi",
+        title: `${name} · Wi-Fi`,
+        lines: clean(["NVIDIA Shield · Android", agent.admin?.tunnel_address]),
+        other: agent.admin,
+        agent: agent.id,
+      });
+      y += NODE_H + AGENT_GAP;
+    } else {
+      list.push(
+        {
+          id: otherId(agent.id, "wired"),
+          x: 0,
+          y,
+          tone: "wired",
+          title: `${name} · Wired`,
+          lines: clean(["Ethernet", agent.admin?.tunnel_address]),
+          other: agent.admin,
+          agent: agent.id,
+        },
+        {
+          id: otherId(agent.id, "wifi"),
+          x: 0,
+          y: y + 220,
+          tone: "wifi",
+          title: `${name} · Wi-Fi`,
+          lines: clean(["Wi-Fi client", agent.admin?.wireless_tunnel_address]),
+          other: agent.admin,
+          agent: agent.id,
+        },
+      );
+      y += 220 + NODE_H + AGENT_GAP;
+    }
+  }
   return [
-    {
-      id: NODE.piWired,
-      x: 0,
-      y: 10,
-      tone: "wired",
-      title: `${name} · Wired`,
-      lines: clean([monitor?.wired_iface ? `Ethernet ${monitor.wired_iface}` : "Ethernet", monitor?.tunnel_address]),
-    },
-    {
-      id: NODE.piWifi,
-      x: 0,
-      y: 230,
-      tone: "wifi",
-      title: `${name} · Wi-Fi`,
-      lines: clean([
-        monitor?.wifi_link_iface ? `Wi-Fi client ${monitor.wifi_link_iface}` : "Wi-Fi client",
-        monitor?.wireless_tunnel_address,
-      ]),
-    },
-    {
-      id: NODE.piRadio,
-      x: 0,
-      y: 350,
-      tone: "neutral",
-      passive: true,
-      title: `${name} · Monitor radio`,
-      lines: clean([monitor?.wifi_radio_iface ? `Monitor mode ${monitor.wifi_radio_iface}` : "Monitor mode", "Wi-Fi scans"]),
-    },
-    {
-      id: NODE.nearby,
-      x: 250,
-      y: 350,
-      tone: "neutral",
-      passive: true,
-      title: "Nearby Wi-Fi networks",
-      lines: clean([
-        rf ? `${rf.bands.reduce((total, band) => total + band.ap_count, 0)} networks heard` : "",
-        "Scanned, never joined",
-      ]),
-    },
+    ...list,
     { id: NODE.router, x: 250, y: 120, tone: "neutral", title: "Home router", lines: ["LAN switch and Wi-Fi access point"] },
     {
       id: NODE.internet,
@@ -465,10 +566,34 @@ function specs(monitor: MonitorDetail | undefined, rf: RfOverview | null | undef
       title: "Measurement service",
       lines: ["Payload: UDP 8998, public", "Signalling: TCP 8999, tunnel"],
     },
-    { id: NODE.tunnelWired, x: 830, y: 235, tone: "wired", title: "WireGuard · wired", lines: ["10.7.0.1 · UDP 51820"] },
-    { id: NODE.tunnelWifi, x: 830, y: 345, tone: "wifi", title: "WireGuard · Wi-Fi", lines: ["10.7.1.1 · UDP 51821"] },
+    {
+      id: NODE.tunnelWired,
+      x: 830,
+      y: 235,
+      tone: "wired",
+      title: "WireGuard · tunnel 1",
+      lines: ["10.7.0.1 · UDP 51820", androidInHome ? "Pi wired · Android Wi-Fi" : "Pi wired"],
+    },
+    { id: NODE.tunnelWifi, x: 830, y: 345, tone: "wifi", title: "WireGuard · tunnel 2", lines: ["10.7.1.1 · UDP 51821", "Pi Wi-Fi"] },
     { id: NODE.services, x: 1170, y: 290, tone: "neutral", title: "Server services", lines: ["API and Bandwidth Test", "Inside the tunnel"] },
   ];
+}
+
+/** What is known about another agent's box: it carries no flow of the selected agent. */
+function otherFacts(spec: Spec): Fact[] {
+  const admin = spec.other;
+  if (!admin) return [];
+  const facts: Fact[] = [];
+  const add = (label: string, value: string | null | undefined) => {
+    if (value) facts.push([label, value]);
+  };
+  add("Device", isAndroid(admin.platform) ? "NVIDIA Shield · Android" : "Raspberry Pi · Linux");
+  add("Status", admin.status);
+  add("Last seen", when(admin.last_seen_at));
+  add("Tunnel address", spec.id.endsWith(":wifi") && !isAndroid(admin.platform) ? admin.wireless_tunnel_address : admin.tunnel_address);
+  add("Agent version", admin.agent_version);
+  add("Shown", "Select this agent to see its flows");
+  return facts;
 }
 
 const TUNNEL_STATE: Record<string, string> = {
@@ -514,6 +639,17 @@ function factsFor(
       add("Agent version", agent?.agent_version);
       break;
     case NODE.piWifi:
+      if (isAndroid(monitor?.platform)) {
+        add("Device", "NVIDIA Shield · Android");
+        add("Status", monitor?.status);
+        add("Last seen", when(monitor?.last_seen_at));
+        add("Wi-Fi client", monitor?.wifi_link_iface);
+        add("Tunnel address", monitor?.tunnel_address);
+        add("Tunnel", agent?.tunnel_state ? (TUNNEL_STATE[agent.tunnel_state] ?? agent.tunnel_state) : "");
+        add("Last handshake", when(agent?.last_handshake_at));
+        add("Agent version", agent?.agent_version);
+        break;
+      }
       add("Wi-Fi client", monitor?.wifi_link_iface);
       add("Monitor radio", monitor?.wifi_radio_iface);
       add("Tunnel address", monitor?.wireless_tunnel_address);
@@ -594,12 +730,18 @@ function around(rects: Rect[], pad: { left: number; right: number; top: number; 
  * zones: your home, the internet (the ISP and the tunnels that cross it) and the cloud (the
  * websites and the server). Each is sized from the boxes it holds, so moving a box moves its frame.
  */
-function frames(list: Spec[], name: string): FrameNodeType[] {
-  const at = (ids: string[]): Rect[] =>
-    list.filter((spec) => ids.includes(spec.id)).map((spec) => ({ x: spec.x, y: spec.y, w: NODE_W, h: NODE_H }));
-  const agent = around(at([NODE.piWired, NODE.piWifi, NODE.piRadio]), { left: 20, right: 20, top: 46, bottom: 20 });
+function frames(list: Spec[], selectedName: string): FrameNodeType[] {
+  const box = (spec: Spec): Rect => ({ x: spec.x, y: spec.y, w: NODE_W, h: NODE_H });
+  const at = (ids: string[]): Rect[] => list.filter((spec) => ids.includes(spec.id)).map(box);
+  const pad = { left: 20, right: 20, top: 46, bottom: 20 };
+  const agentIds = [...new Set(list.map((spec) => spec.agent).filter((id): id is string => Boolean(id)))];
+  const agents = agentIds.map((id) => {
+    const members = list.filter((spec) => spec.agent === id);
+    const other = members.find((spec) => spec.other)?.other;
+    return { id, rect: around(members.map(box), pad), other };
+  });
   const zone = { left: 30, right: 30, top: 54, bottom: 30 };
-  const home = around([agent, ...at([NODE.router, NODE.nearby])], zone);
+  const home = around([...agents.map((agent) => agent.rect), ...at([NODE.router, NODE.nearby])], zone);
   const internet = around(at([NODE.internet, NODE.tunnelWired, NODE.tunnelWifi]), zone);
   const cloud = around(at([NODE.web, NODE.serverDirect, NODE.services]), zone);
   const frame = (id: string, rect: Rect, data: FrameData): FrameNodeType => ({
@@ -617,7 +759,11 @@ function frames(list: Spec[], name: string): FrameNodeType[] {
     frame("frame-home", home, { label: "Your home", kind: "zone" }),
     frame("frame-internet", internet, { label: "Internet", kind: "zone" }),
     frame("frame-cloud", cloud, { label: "Cloud services", kind: "zone" }),
-    frame("frame-agent", agent, { label: `${name} · remote agent`, kind: "agent" }),
+    ...agents.map((agent) =>
+      agent.other
+        ? frame(`frame-agent-${agent.id}`, agent.rect, { label: `${agent.other.name} · remote agent`, kind: "agent", dim: true })
+        : frame("frame-agent", agent.rect, { label: `${selectedName} · remote agent`, kind: "agent" }),
+    ),
   ];
 }
 
@@ -626,19 +772,23 @@ export default function FlowDiagram({
   monitor,
   agent,
   rf,
+  others = [],
 }: {
   flows: FlowTest[];
   monitor?: MonitorDetail;
   agent?: MonitorAdmin | null;
   rf?: RfOverview | null;
+  /** The other agents in the same home, drawn dimmed so the whole house is on the map. */
+  others?: MonitorAdmin[];
 }) {
+  const android = isAndroid(monitor?.platform);
   const { nodes, edges } = useMemo(() => {
     const active = flows.length > 0;
     const lit = new Set<string>();
     const pulses = new Map<string, Pulse[]>();
     const through = new Map<string, Through[]>();
     flows.forEach((flow) => {
-      for (const path of pathsFor(flow)) {
+      for (const path of pathsFor(flow, android)) {
         path.nodes.forEach((node) => {
           lit.add(node);
           through.set(node, [...(through.get(node) ?? []), { flow, role: path.role }]);
@@ -649,16 +799,17 @@ export default function FlowDiagram({
         }
       }
     });
-    const list = specs(monitor, rf);
+    const list = specs(monitor, rf, others);
     const built: FlowNodeType[] = list.map((spec) => ({
       id: spec.id,
       type: "box",
       position: { x: spec.x, y: spec.y },
-      data: { title: spec.title, lines: spec.lines, tone: spec.tone, active: lit.has(spec.id), dim: active && !lit.has(spec.id) && !spec.passive,
+      data: { title: spec.title, lines: spec.lines, tone: spec.tone, active: lit.has(spec.id),
+        dim: Boolean(spec.other) || (active && !lit.has(spec.id) && !spec.passive),
         passive: Boolean(spec.passive),
         // The top row opens its card downwards so it is not cut off by the edge of the canvas.
         info: {
-          facts: factsFor(spec.id, monitor, agent, flows, rf),
+          facts: spec.other ? otherFacts(spec) : factsFor(spec.id, monitor, agent, flows, rf),
           passive: Boolean(spec.passive),
           through: through.get(spec.id) ?? [],
           side: spec.y < 150 ? Position.Bottom : Position.Top,
@@ -671,7 +822,8 @@ export default function FlowDiagram({
       selectable: false,
       style: { width: 190 },
     }));
-    const wires: RouteEdgeType[] = EDGE_IDS.map((id) => {
+    const present = new Set(list.map((spec) => spec.id));
+    const wires: RouteEdgeType[] = EDGE_IDS.filter((id) => id.split(">").every((end) => present.has(end))).map((id) => {
       const [source, target] = id.split(">");
       return {
         id,
@@ -682,7 +834,19 @@ export default function FlowDiagram({
         data: { label: EDGE_LABEL[id] ?? "", pulses: pulses.get(id) ?? [], dim: active },
       };
     });
-    wires.push({
+    for (const spec of list) {
+      if (!spec.other) continue;
+      const wifi = spec.id.endsWith(":wifi");
+      wires.push({
+        id: edgeId(spec.id, NODE.router),
+        type: "route",
+        source: spec.id,
+        target: NODE.router,
+        selectable: false,
+        data: { label: wifi ? "Wi-Fi" : "Ethernet", pulses: [], dim: true },
+      });
+    }
+    if (present.has(NODE.piRadio)) wires.push({
       id: SCAN_EDGE,
       type: "route",
       source: NODE.piRadio,
@@ -691,7 +855,7 @@ export default function FlowDiagram({
       data: { label: EDGE_LABEL[SCAN_EDGE], pulses: [], dim: false, scan: true },
     });
     return { nodes: [...frames(list, monitor?.name || "Pi"), ...built], edges: wires };
-  }, [flows, monitor, agent, rf]);
+  }, [flows, monitor, agent, rf, others, android]);
 
   return (
     <div className="flow-canvas" aria-label="Animated paths of the selected service">
@@ -717,7 +881,7 @@ export default function FlowDiagram({
         colorMode="dark"
       >
         <Background gap={24} size={1} color="#1a2238" />
-        <FlowPulses flows={flows} />
+        <FlowPulses flows={flows} android={android} />
         <Controls showInteractive={false} position="bottom-right" />
       </ReactFlow>
     </div>

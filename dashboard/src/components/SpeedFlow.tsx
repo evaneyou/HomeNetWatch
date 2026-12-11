@@ -190,9 +190,9 @@ function Fit() {
   return null;
 }
 
-function stagesFor(link: "wired" | "wireless"): Omit<StageData, "index">[] {
+function stagesFor(link: "wired" | "wireless", device: string): Omit<StageData, "index">[] {
   return [
-    { label: "Raspberry Pi", sub: link === "wired" ? "Wired" : "Wi-Fi", icon: "pi" },
+    { label: device, sub: link === "wired" ? "Wired" : "Wi-Fi", icon: "pi" },
     { label: "Home router", sub: "Your network", icon: "router" },
     { label: "Internet provider", sub: "Your ISP", icon: "isp" },
     { label: "Internet", sub: "The path out", icon: "internet" },
@@ -200,9 +200,9 @@ function stagesFor(link: "wired" | "wireless"): Omit<StageData, "index">[] {
   ];
 }
 
-function Diagram({ link }: { link: "wired" | "wireless" }) {
+function Diagram({ link, device }: { link: "wired" | "wireless"; device: string }) {
   const { nodes, edges } = useMemo(() => {
-    const stages = stagesFor(link);
+    const stages = stagesFor(link, device);
     const built: StageNode[] = stages.map((stage, index) => ({
       id: String(index),
       type: "stage",
@@ -219,7 +219,7 @@ function Diagram({ link }: { link: "wired" | "wireless" }) {
       data: {},
     }));
     return { nodes: built, edges: lines };
-  }, [link]);
+  }, [link, device]);
 
   return (
     <ReactFlow
@@ -248,12 +248,12 @@ function Diagram({ link }: { link: "wired" | "wireless" }) {
 }
 
 /** The phone path: the same five stops, drawn small enough to fit, with the same moving packets. */
-function Mini({ link }: { link: "wired" | "wireless" }) {
+function Mini({ link, device }: { link: "wired" | "wireless"; device: string }) {
   const live = useContext(LiveCtx);
   if (!live) return null;
   return (
     <div className="sf-mini">
-      {stagesFor(link).map((stage, index) => (
+      {stagesFor(link, device).map((stage, index) => (
         <div className="sf-step" key={stage.label}>
           {index > 0 ? <Lane live={live} /> : null}
           <NodeCard data={{ ...stage, index }} compact />
@@ -272,7 +272,18 @@ function Lane({ live }: { live: RefObject<Live> }) {
 }
 
 /** A small picture of the connection: Pi to router to provider to the internet to the speed server. */
-export default function SpeedFlow({ link, phase, mbps }: { link: "wired" | "wireless"; phase: SpeedPhase; mbps: number }) {
+export default function SpeedFlow({
+  link,
+  phase,
+  mbps,
+  device = "Raspberry Pi",
+}: {
+  link: "wired" | "wireless";
+  phase: SpeedPhase;
+  mbps: number;
+  /** What runs the test: "Raspberry Pi" or "NVIDIA Shield". */
+  device?: string;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const live = useRef<Live>({ speed: mbps, phase });
   live.current = { speed: mbps, phase };
@@ -291,10 +302,10 @@ export default function SpeedFlow({ link, phase, mbps }: { link: "wired" | "wire
     <LiveCtx.Provider value={live}>
       <div className={`sf${compact ? " is-compact" : ""}${running ? " is-live" : ""}${phase === "upload" ? " is-up" : ""}`} ref={box} aria-label="Path of the speed test traffic" role="img">
         {compact ? (
-          <Mini link={link} />
+          <Mini link={link} device={device} />
         ) : (
           <ReactFlowProvider>
-            <Diagram link={link} />
+            <Diagram link={link} device={device} />
           </ReactFlowProvider>
         )}
       </div>

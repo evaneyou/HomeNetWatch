@@ -16,6 +16,8 @@ export type MiniLive = {
   wireless: LinkLive;
   /** The state of each WireGuard tunnel, as the server reports it. */
   tunnels?: { wired?: string; wireless?: string };
+  /** An Android TV agent: Wi-Fi only, with one tunnel (to the first hub, 10.7.0.1). */
+  android?: boolean;
 };
 
 type Icon = "house" | "ethernet" | "wifi" | "globe" | "server";
@@ -175,6 +177,33 @@ export default function ConnectionMini({ live }: { live: MiniLive }) {
   const wifiColor = wireless.status === "fail" ? COLOR.fail : COLOR.wifi;
   const tunnel = (state: string | undefined) => (state ? (TUNNEL_STATE[state] ?? state) : "");
 
+  if (live.android) {
+    const state = tunnel(live.tunnels?.wired);
+    const androidNodes: MiniNode[] = [
+      node("home", 0, 62, {
+        title: live.name || "Home",
+        lines: ["NVIDIA Shield · Android", live.online === false ? "Offline" : "Online"],
+        tone: "neutral",
+        icon: "house",
+        status: live.online === undefined ? undefined : live.online ? "ok" : "fail",
+      }),
+      node("wifi", 262, 62, { title: "Wi-Fi", lines: linkLines(wireless), tone: "wifi", icon: "wifi", status: wireless.status }),
+      node("internet", 524, 62, { title: "Internet", lines: [live.isp || "ISP"], tone: "neutral", icon: "globe" }),
+      node("server", 786, 62, {
+        title: "HomeNetWatch",
+        lines: ["Server", ...(state ? [`Tunnel: ${state}`] : [])],
+        tone: "neutral",
+        icon: "server",
+      }),
+    ];
+    const androidEdges: Edge[] = [
+      line("home-wifi", "home", "wifi", wifiColor, "Wi-Fi", { dashed: true }),
+      line("wifi-internet", "wifi", "internet", wifiColor, "Tunnel 1", { dashed: true, flowing: wireless.status === "ok" }),
+      line("internet-server", "internet", "server", COLOR.neutral, "Cloud"),
+    ];
+    return <MiniCanvas nodes={androidNodes} edges={androidEdges} />;
+  }
+
   const nodes: MiniNode[] = [
     node("home", 0, 62, {
       title: live.name || "Home",
@@ -219,6 +248,10 @@ export default function ConnectionMini({ live }: { live: MiniLive }) {
     line("internet-server", "internet", "server", COLOR.neutral, "Cloud"),
   ];
 
+  return <MiniCanvas nodes={nodes} edges={edges} />;
+}
+
+function MiniCanvas({ nodes, edges }: { nodes: MiniNode[]; edges: Edge[] }) {
   return (
     <div className="connection-mini" aria-hidden="true">
       <ReactFlow

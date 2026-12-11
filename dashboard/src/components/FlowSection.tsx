@@ -16,6 +16,7 @@ import {
 } from "../flowPaths";
 import type { MonitorAdmin, MonitorDetail, RfOverview } from "../types";
 import FlowDiagram from "./FlowDiagram";
+import { isAndroid } from "../deviceType";
 
 const STATUS_LABEL: Record<FlowTest["status"], string> = {
   ok: "Passing",
@@ -46,6 +47,10 @@ export default function FlowSection({
     retry: false,
   });
   // What the monitoring radio last heard, for the box that stands for the networks around the house.
+  // Every agent in the home, so the diagram can show the others dimmed beside the selected one.
+  const monitorsQ = useQuery({ queryKey: ["monitors"], queryFn: () => api.monitors() as Promise<MonitorAdmin[]> });
+  const others = useMemo(() => (monitorsQ.data ?? []).filter((item) => item.id !== monitorId), [monitorsQ.data, monitorId]);
+  const android = isAndroid(monitor?.platform);
   const rfQ = useQuery({
     queryKey: ["rf-overview", monitorId],
     queryFn: () => api.rfOverview(monitorId) as Promise<RfOverview>,
@@ -116,7 +121,7 @@ export default function FlowSection({
           )}
         </nav>
         <div className="flow-stage">
-          <FlowDiagram flows={shown} monitor={monitor} agent={agent} rf={rfQ.data} />
+          <FlowDiagram flows={shown} monitor={monitor} agent={agent} rf={rfQ.data} others={others} />
           <div className="flow-legend" aria-hidden="true">
             <span><i className="flow-key-out" /> out to the destination</span>
             <span><i className="flow-key-back" /> back to the Pi</span>
@@ -154,8 +159,8 @@ export default function FlowSection({
                           internet, UDP {MEASURE_PORT.payload} on the server's public address
                         </span>
                         <span className="flow-chip-line">
-                          <b>Signalling</b> through the {flow.link === "wired" ? "wired" : "Wi-Fi"} WireGuard tunnel,
-                          TCP {MEASURE_PORT.signalling} on {TUNNEL_HOST[flow.link]}
+                          <b>Signalling</b> through the {android ? "" : flow.link === "wired" ? "wired " : "Wi-Fi "}WireGuard
+                          tunnel, TCP {MEASURE_PORT.signalling} on {android ? TUNNEL_HOST.wired : TUNNEL_HOST[flow.link]}
                         </span>
                       </>
                     ) : (

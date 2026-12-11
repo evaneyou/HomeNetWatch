@@ -1194,6 +1194,11 @@
   color: #4fd1b5;
 }
 
+/* Another agent in the same home: on the map, but not the one whose flows are shown. */
+.flow-frame.kind-agent.is-dim {
+  opacity: 0.45;
+}
+
 /* Dotted: it is a boundary, not a device. The label sits on the line like a map legend. */
 .flow-frame.kind-zone {
   border: 2px dashed #3a4666;

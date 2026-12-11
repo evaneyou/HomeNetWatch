@@ -5,7 +5,7 @@ import { api } from "../api";
 import SelectMenu from "../components/SelectMenu";
 import SpeedFlow, { type SpeedPhase } from "../components/SpeedFlow";
 import { useGuestGate } from "../guestGate";
-import { agentLinks } from "../deviceType";
+import { agentLinks, isAndroid } from "../deviceType";
 import type { MonitorAdmin, User } from "../types";
 import "../speedtest.css";
 
@@ -437,7 +437,12 @@ export default function SpeedTestPage() {
             <span className={phase === "upload" ? "on" : ""}>Upload {upSeconds}s</span>
           </div>
         </div>
-        <SpeedFlow link={link} phase={phase} mbps={instant} />
+        <SpeedFlow
+          link={link}
+          phase={phase}
+          mbps={instant}
+          device={isAndroid(agent?.platform) ? "NVIDIA Shield" : "Raspberry Pi"}
+        />
       </section>
 
       <div className="st-results">

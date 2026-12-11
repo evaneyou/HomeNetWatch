@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import type { MonitorAdmin, MonitorDetail } from "../types";
 import ConnectionMini, { type LinkLive } from "./ConnectionMini";
+import { isAndroid } from "../deviceType";
 
 export default function ConnectionDiagramLink({
   monitorId,
@@ -48,6 +49,7 @@ export default function ConnectionDiagramLink({
           wired,
           wireless,
           tunnels: { wired: agent?.tunnel_state ?? undefined, wireless: agent?.wireless_tunnel_state ?? undefined },
+          android: isAndroid(monitor.data?.platform ?? agent?.platform),
         }}
       />
     </Link>

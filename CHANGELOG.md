@@ -100,6 +100,11 @@ First stable release. HomeNetWatch leaves alpha after two months in production.
 
 ### Changed
 
+- **The diagrams know the NVIDIA Shield:** the path diagram draws every agent in the home, the selected one lit and
+  the others dimmed; a selected Shield shows its one Wi-Fi link and one tunnel (to 10.7.0.1), with no wired link or
+  monitor radio. The tunnels are named "WireGuard · tunnel 1" (Pi wired and Android Wi-Fi) and "tunnel 2" (Pi Wi-Fi).
+  The connection diagram on a Shield's page shows Wi-Fi only, and the Speed Test diagram names the device that runs
+  the test.
 - **Trusted networks stand out in Airwaves › Networks:** they are listed first under "Your trusted networks",
   tinted and outlined in mint with a Trusted badge.
 - **Landing page: where AI fits:** the band that said no language model reads the logs now says that a frontier LLM

@@ -9,6 +9,9 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # Held below 4.1 on purpose: passlib 1.7.4 does not work with newer bcrypt.
+      # Remove this when auth.py stops using passlib.
+      - dependency-name: "bcrypt"
     groups:
       server-python:
         patterns: ["*"]

@@ -665,6 +665,8 @@ class RfCaptureClient(BaseModel):
     retries: Optional[int] = None
     disconnects: Optional[int] = None
     probed_ssids: list[str] = Field(default_factory=list)
+    # False: heard near a trusted access point but never passed traffic through it (Pi agent 0.8.23+).
+    associated: Optional[bool] = None
 
 
 class RfCaptureChannel(BaseModel):

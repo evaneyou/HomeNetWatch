@@ -100,6 +100,8 @@ First stable release. HomeNetWatch leaves alpha after two months in production.
 
 ### Changed
 
+- **Trusted networks stand out in Airwaves › Networks:** they are listed first under "Your trusted networks",
+  tinted and outlined in mint with a Trusted badge.
 - **Landing page: where AI fits:** the band that said no language model reads the logs now says that a frontier LLM
   (Google Gemini) does the on-demand root-cause analysis, after deterministic correlation.
 - **Video conference runs in bursts on the Pi:** the continuous Video conference check sends for 75 seconds
@@ -213,6 +215,10 @@ First stable release. HomeNetWatch leaves alpha after two months in production.
 
 ### Fixed
 
+- **Airwaves lists only devices really on your network (Pi agent 0.8.23):** Kismet names an access point as a
+  device's last BSSID after any frame to it, so a neighbour's device that probed for the network or failed to join
+  it was listed as a client of a trusted access point. The agent now reads Kismet's client map and marks a device
+  as connected only when it has passed traffic through that access point; the server drops the rest.
 - **Network alerts say where the problem is:** a slow path to the server was announced as "ISP / Wired link is
   degraded" or "ISP / Wi-Fi link is degraded", and quoted the latest check, which was often normal again by then
   ("87 ms, within 100% of the recent normal"). The new fault locator (`server/app/fault_locator.py`) decides the place

@@ -298,7 +298,10 @@ def _body(captured: datetime) -> dict:
                 "data_bytes": 400,
                 "retries": 3,
                 "probed_ssids": ["Cafe"],
+                "associated": True,
             },
+            # Heard naming the trusted access point but never connected to it: not a client.
+            {"mac": "54:4e:f0:00:00:01", "bssid": AP, "signal": -75, "last_seen": 1_700_000_050, "randomized": False, "associated": False},
             {"mac": OTHER, "bssid": "aa:bb:cc:dd:ee:99", "signal": -70, "last_seen": 1_700_000_100, "randomized": False},
         ],
         "channels": [{"band": "2.4", "channel": 6, "airtime_pct": 18.0, "packets": 90}],
@@ -353,3 +356,17 @@ def test_rf_capture_is_idempotent_and_keeps_trusted_clients(client, db, monitor_
     assert third.status_code == 200, third.text
     db.expire_all()
     assert db.scalar(select(func.count()).select_from(Issue).where(Issue.monitor_id == monitor_id)) == 1
+
+
+def test_a_device_only_heard_near_a_trusted_ap_is_not_its_client():
+    view = _load("kismet_view_joined", "kismet_view.py")
+    joined_map = {"dot11.device.client_map": {AP.upper(): {"dot11.client.type": 4}}}
+    elsewhere = {"dot11.device.client_map": {"AA:BB:CC:DD:EE:99": {"dot11.client.type": 4}}}
+    probe_only = {"dot11.device.client_map": {AP: {"dot11.client.type": 0}}}
+    assert view.joined("wi-fi client", joined_map, AP) is True
+    # Connected to a neighbour's access point, only probing ours.
+    assert view.joined("wi-fi client", elsewhere, AP) is False
+    assert view.joined("wi-fi device", probe_only, AP) is False
+    # No client map at all (older Kismet): fall back on the device type.
+    assert view.joined("wi-fi device", {}, AP) is False
+    assert view.joined("wi-fi client", {}, AP) is True

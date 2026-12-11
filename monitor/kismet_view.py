@@ -115,6 +115,30 @@ def _signal(device: dict) -> float:
     return last if last is not None else -100.0
 
 
+# Kismet's dot11.client.type for a device that has exchanged traffic through an access point:
+# from the distribution system, to it, between two of them, or an established association.
+JOINED_TYPES = {1, 2, 3, 4}
+
+
+def joined(kind: str, dot11: dict, bssid: str) -> bool:
+    """True when the device is connected to `bssid`, not only heard near it.
+
+    Kismet sets last_bssid from any frame naming an access point, so a neighbour's device that probes
+    for the network or fails to join it gets the same last_bssid as one that is really on it. Its
+    client map says which access points it has actually passed traffic through.
+    """
+    client_map = dot11.get("dot11.device.client_map")
+    if isinstance(client_map, dict) and client_map:
+        for key, entry in client_map.items():
+            if _mac(key) != bssid or not isinstance(entry, dict):
+                continue
+            value = entry.get("dot11.client.type")
+            return isinstance(value, (int, float)) and int(value) in JOINED_TYPES
+        return False
+    # An older Kismet without a client map: its device type says whether it is associated anywhere.
+    return "client" in kind
+
+
 def _dot11(device: dict) -> dict:
     raw = device.get("dot11.device")
     return raw if isinstance(raw, dict) else {}
@@ -191,6 +215,7 @@ def map_devices(devices: list[dict]) -> dict[str, list[dict]]:
                 "retries": _count(dot11, "dot11.device.num_retries"),
                 "disconnects": _count(dot11, "dot11.device.client_disconnects"),
                 "probed_ssids": _probed_ssids(dot11),
+                "associated": joined(kind, dot11, bssid),
             }
         )
     return {"aps": aps, "clients": clients}

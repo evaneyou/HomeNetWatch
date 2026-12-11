@@ -52,7 +52,13 @@ export default function AirwavesNetworks() {
       if (needle && !ap.ssid.toLowerCase().includes(needle) && !ap.bssid.toLowerCase().includes(needle)) return false;
       return true;
     });
-    return rows.sort((left, right) => bandRank(left.band) - bandRank(right.band) || right.rssi_dbm - left.rssi_dbm);
+    // Trusted networks first, in their own group, so the owner's own Wi-Fi is never lost among the neighbours'.
+    return rows.sort(
+      (left, right) =>
+        Number(right.trusted) - Number(left.trusted) ||
+        bandRank(left.band) - bandRank(right.band) ||
+        right.rssi_dbm - left.rssi_dbm,
+    );
   }, [all, band, security, hidden, needle]);
   const shown = filtered.slice(0, limit);
   const open = new Set(openIds);
@@ -134,12 +140,19 @@ export default function AirwavesNetworks() {
       <p className="air-caption aw-count">Showing {shown.length} of {filtered.length}</p>
       {shown.length === 0 ? <p className="air-caption">No networks match these filters.</p> : null}
       {shown.map((ap) => {
-        const header = ap.band !== previousBand;
-        previousBand = ap.band;
-        const count = filtered.filter((item) => item.band === ap.band).length;
+        const group = ap.trusted ? "trusted" : ap.band;
+        const header = group !== previousBand;
+        previousBand = group;
+        const count = ap.trusted
+          ? filtered.filter((item) => item.trusted).length
+          : filtered.filter((item) => !item.trusted && item.band === ap.band).length;
         return (
           <div key={stableId(ap, ap.bssid)}>
-            {header ? <h2 className="air-group">{ap.band} GHz · {count}</h2> : null}
+            {header ? (
+              <h2 className={ap.trusted ? "air-group is-trusted" : "air-group"}>
+                {ap.trusted ? `Your trusted networks · ${count}` : `${ap.band} GHz · ${count}`}
+              </h2>
+            ) : null}
             <NetworkRow
               ap={ap}
               expanded={open.has(stableId(ap, ap.bssid))}
@@ -214,10 +227,19 @@ function NetworkRow({
   const name = networkName(ap);
   const open = isOpen(ap.security);
   return (
-    <div className="air-list-item">
+    <div className={ap.trusted ? "air-list-item is-trusted" : "air-list-item"}>
       <button className="air-row air-ap-row" type="button" aria-expanded={expanded} onClick={onToggle}>
         <span className="air-row-device">
           <strong className={isAnonymized(name) ? "anon-mark" : undefined}>{name}</strong>
+          {ap.trusted ? (
+            <span className="air-trusted-badge">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z" />
+                <path d="M9 12l2 2 4-4" />
+              </svg>
+              Trusted
+            </span>
+          ) : null}
         </span>
         <span className="air-row-signal">
           <SignalBars dbm={ap.rssi_dbm} />

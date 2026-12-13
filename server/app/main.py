@@ -187,6 +187,8 @@ def create_app(agent_api_only: bool | None = None) -> FastAPI:
             # The stored log is readable in the dashboard, so it keeps only the error type and a request id.
             # The exception text (paths, SQL, addresses) goes to the container log under the same id.
             try:
+                from sqlalchemy.exc import TimeoutError as PoolTimeout
+
                 from app.db import SessionLocal
                 from app.models import SystemLog
 
@@ -197,6 +199,11 @@ def create_app(agent_api_only: bool | None = None) -> FastAPI:
                     log.error("request %s failed: %s: %s", request_id, type(exc).__name__, exc)
                     msg = f"{msg} ({type(exc).__name__}, request {request_id})"
                     detail.update(error=type(exc).__name__, request_id=request_id)
+                in_use, most = alerts._pool_use()
+                if isinstance(exc, PoolTimeout) or (most and in_use >= most):
+                    # The pool is full. Waiting up to 30 seconds for a connection just to record that holds one
+                    # of the few shared worker threads per failed request and deepens the pile-up.
+                    return
                 with SessionLocal() as db:
                     db.add(
                         SystemLog(

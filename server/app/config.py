@@ -10,6 +10,12 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str = "postgresql+psycopg://hns:hns-dev-password@127.0.0.1:55432/hns"
+    # Postgres limits for every connection the server opens, in milliseconds (0 turns one off). With none, one
+    # stuck query or lock wait holds its pooled connection for as long as it lasts, and requests that queue behind
+    # it use up the whole pool (2026-12-13: 15 of 15 for 11 minutes). Generous enough for the KPI and retention jobs.
+    db_statement_timeout_ms: int = 300_000
+    db_lock_timeout_ms: int = 30_000
+    db_idle_in_transaction_timeout_ms: int = 600_000
     secret_key: str = DEFAULT_SECRET_KEY
     # While rotating SECRET_KEY, the old value: what it signed and encrypted is still accepted (see app/keys.py).
     secret_key_previous: str = ""

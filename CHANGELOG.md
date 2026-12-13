@@ -12,6 +12,11 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
 
 ### Fixed
 
+- **One stuck query could stop the whole server:** on 2026-12-13 a held database connection let requests from
+  one agent queue up, one a minute, until all 15 pooled connections were in use and every agent request failed
+  for 11 minutes. Server connections now carry Postgres limits (5 minutes per statement, 30 seconds per lock
+  wait, 10 minutes idle in a transaction), and a failed request no longer waits for a connection to log itself
+  while the pool is full.
 - **Airwaves clients: the 0.8.23 rule dropped real devices (Pi agent 0.8.24):** 0.8.23 decided whether a device was
   on the network from Kismet's `dot11.client.type`, which a real capture shows is 0 even for connected devices, so
   it kept two probing phones and dropped every real client. A device now counts when it has an entry for the access

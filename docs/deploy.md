@@ -74,6 +74,23 @@ Generate secrets with `openssl rand -hex 32` and edit `.env`:
 
 Because `COMPOSE_FILE` is set, plain `docker compose` commands in this directory use the production stack. Lock the file down: `chmod 600 .env`.
 
+### Email for the admin (optional)
+
+A sign-in code after the admin's password, and a "Forgot password?" link, both sent through
+[Resend](https://resend.com). Verify your sending domain in Resend first, then add to `.env`:
+
+| Variable | Set it to |
+|----------|-----------|
+| `RESEND_API_KEY` | a Resend API key with sending access only (a secret) |
+| `EMAIL_FROM` | a sender on your verified domain, such as `HomeNetWatch <noreply@hns.example.com>` |
+| `ADMIN_EMAIL` | the mailbox of the `BOOTSTRAP_ADMIN_USERNAME` account |
+| `PUBLIC_URL` | `https://hns.example.com` (reset links are built from it) |
+
+Restart with `./scripts/deploy.sh server`. With any of the first three empty, the admin signs in with the password
+alone, as before. If Resend is unreachable, the code is sent to the Telegram chat set under **Settings → Telegram**;
+if that is not set up either, the password alone signs in and the audit log records `login_code_undeliverable`.
+To turn the code off in an emergency, remove `RESEND_API_KEY` from `.env` and restart the server.
+
 ## 4. Start it
 
 Clone the RTNP sources **before** the first `./scripts/deploy.sh`: the `rtnp` image builds from a copy of the

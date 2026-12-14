@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, HTTPException, Query, Request, Response, status
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -17,6 +17,7 @@ from app.auth import (
     account_failures,
     clear_session_cookie,
     create_session_token,
+    hash_password,
     revoke_sessions,
     session_user,
     csrf_token_for,
@@ -28,10 +29,19 @@ from app.auth import (
 )
 from app.config import Settings, get_settings
 from app.db import get_db
-from app import audit
+from app import audit, email_auth, mailer
 from app import guest_visits as guest_visits_module
 from app.models import AuditEvent, User, UserRole
-from app.schemas import GuestSummaryOut, GuestVisitOut, LoginRequest, UserOut
+from app.schemas import (
+    GuestSummaryOut,
+    GuestVisitOut,
+    LoginChallengeOut,
+    LoginRequest,
+    LoginVerifyRequest,
+    PasswordForgotRequest,
+    PasswordResetRequest,
+    UserOut,
+)
 
 router = APIRouter(prefix="/api/v1")
 
@@ -80,7 +90,48 @@ def _visitor_address(request: Request, settings: Settings) -> str:
     return peer[:64] or "unknown"
 
 
-@router.post("/auth/login", response_model=UserOut)
+def _finish_sign_in(
+    user: User, address: str, response: Response, background: BackgroundTasks, db: Session, settings: Settings
+) -> UserOut:
+    """Record a named account's sign-in, alert on a new address, and set the session cookie."""
+    token = create_session_token(user, settings)
+    unfamiliar = audit.new_address(db, user.username, address)
+    audit.record(db, user.username, "login", address)
+    db.commit()
+    if unfamiliar and user.role == UserRole.admin:
+        background.add_task(audit.alert_new_address, user.username, address)
+    set_session_cookie(response, token, settings)
+    return _user_out(user, token, settings)
+
+
+def _send_sign_in_code(user: User, address: str, db: Session, settings: Settings) -> Optional[JSONResponse]:
+    """Email the admin a code and answer with the challenge. None when no code could be delivered at all.
+
+    If the email service fails, the code goes to the owner's Telegram chat instead. If that fails too the owner
+    would be locked out of their own server, so the sign-in goes ahead on the password alone and is audited.
+    """
+    code, challenge = email_auth.new_challenge(user, settings)
+    sent_to = mailer.masked(settings.admin_email)
+    try:
+        email_auth.send_code(settings, code)
+        audit.record(db, user.username, "login_code_sent", address)
+    except mailer.MailError as exc:
+        delivered = audit.tell_owner(
+            f"🔐 HomeNetWatch sign-in code: {code}. Email could not be sent ({exc}). "
+            f"It works for {email_auth.CODE_TTL_SECONDS // 60} minutes."
+        )
+        if not delivered:
+            audit.record(db, user.username, "login_code_undeliverable", address)
+            db.commit()
+            return None
+        sent_to = "Telegram"
+        audit.record(db, user.username, "login_code_sent_telegram", address)
+    db.commit()
+    body = LoginChallengeOut(challenge=challenge, sent_to=sent_to)
+    return JSONResponse(status_code=status.HTTP_202_ACCEPTED, content=body.model_dump())
+
+
+@router.post("/auth/login", response_model=UserOut, responses={202: {"model": LoginChallengeOut}})
 def login(
     body: LoginRequest,
     request: Request,
@@ -88,7 +139,7 @@ def login(
     background: BackgroundTasks,
     db: Annotated[Session, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
-) -> UserOut:
+) -> UserOut | JSONResponse:
     user = db.scalar(select(User).where(User.username == body.username))
     address = _visitor_address(request, settings)
     # The public demo account is not limited per account, or anyone could lock every visitor out of it.
@@ -120,20 +171,120 @@ def login(
     login_failures.forget(address)
     if account is not None:
         account_failures.forget(account)
-    token = create_session_token(user, settings)
     if user.role == UserRole.guest:
+        token = create_session_token(user, settings)
         db.add(AuditEvent(username=user.username, action="guest_login", detail=address))
         guest_visits_module.record(db, address)
         db.commit()
         set_session_cookie(response, token, settings, max_age=settings.guest_idle_seconds)
-    else:
-        unfamiliar = audit.new_address(db, user.username, address)
-        audit.record(db, user.username, "login", address)
+        return _user_out(user, token, settings)
+    if email_auth.applies_to(user, settings):
+        challenge = _send_sign_in_code(user, address, db, settings)
+        if challenge is not None:
+            return challenge
+    return _finish_sign_in(user, address, response, background, db, settings)
+
+
+@router.post("/auth/login/verify", response_model=UserOut)
+def login_verify(
+    body: LoginVerifyRequest,
+    request: Request,
+    response: Response,
+    background: BackgroundTasks,
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> UserOut:
+    """The second step of an admin sign-in: the emailed code, with the challenge the first step returned."""
+    address = _visitor_address(request, settings)
+    key = email_auth.challenge_id(body.challenge)
+    if login_failures.blocked(address):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many sign-in attempts. Wait a few minutes and try again.",
+        )
+    if email_auth.code_failures.blocked(key):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Too many wrong codes. Sign in again to get a new one.",
+        )
+    user = email_auth.check_code(body.challenge, body.code, db, settings)
+    if user is None:
+        email_auth.code_failures.record(key)
+        login_failures.record(address)
+        audit.record(db, "", "login_code_failed", address)
         db.commit()
-        if unfamiliar and user.role == UserRole.admin:
-            background.add_task(audit.alert_new_address, user.username, address)
-        set_session_cookie(response, token, settings)
-    return _user_out(user, token, settings)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="That code is wrong or has expired.")
+    if not email_auth.used_challenges.take(key):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="That code has already been used.")
+    login_failures.forget(address)
+    return _finish_sign_in(user, address, response, background, db, settings)
+
+
+@router.post("/auth/password/forgot", status_code=status.HTTP_204_NO_CONTENT)
+def password_forgot(
+    body: PasswordForgotRequest,
+    request: Request,
+    background: BackgroundTasks,
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> None:
+    """Email a reset link to the admin. The answer is the same whether or not the name has a mailbox."""
+    address = _visitor_address(request, settings)
+    account = body.username.lower()
+    if email_auth.reset_requests.blocked(address) or email_auth.reset_requests_account.blocked(account):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many reset requests. Wait a while and try again.",
+        )
+    email_auth.reset_requests.record(address)
+    email_auth.reset_requests_account.record(account)
+    user = db.scalar(select(User).where(User.username == body.username))
+    if user is None or not user.is_active or not email_auth.applies_to(user, settings) or not settings.public_url.strip():
+        return
+    audit.record(db, user.username, "password_reset_requested", address)
+    db.commit()
+    background.add_task(_send_reset, email_auth.new_reset_token(user, settings), settings)
+
+
+def _send_reset(token: str, settings: Settings) -> None:
+    try:
+        email_auth.send_reset(settings, token)
+    except mailer.MailError as exc:
+        audit.tell_owner(f"🔐 HomeNetWatch: a password reset email could not be sent ({exc}).")
+
+
+@router.post("/auth/password/reset", status_code=status.HTTP_204_NO_CONTENT)
+def password_reset(
+    body: PasswordResetRequest,
+    request: Request,
+    background: BackgroundTasks,
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> None:
+    """Set a new password from an emailed link. Every session of the account ends, and the link stops working."""
+    address = _visitor_address(request, settings)
+    if login_failures.blocked(address):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many attempts. Wait a few minutes and try again.",
+        )
+    user = email_auth.reset_user(body.token, db, settings)
+    if user is None:
+        login_failures.record(address)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This reset link is not valid any more. Ask for a new one.",
+        )
+    user.password_hash = hash_password(body.password)
+    revoke_sessions(user)
+    account_failures.forget(user.username.lower())
+    audit.record(db, user.username, "password_reset", address)
+    db.commit()
+    background.add_task(
+        audit.tell_owner,
+        f"🔐 HomeNetWatch: the password for {user.username} was changed from {address} using an emailed link. "
+        "Every session was signed out.",
+    )
 
 
 def _issue_guest_session(request: Request, db: Session, settings: Settings) -> tuple[User, str]:

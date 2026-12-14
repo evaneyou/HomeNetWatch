@@ -24,6 +24,8 @@ SESSION = "session"
 CSRF = "csrf"
 INSTALLER_CODE = "installer-code"
 STORED_SECRETS = "stored-secrets"
+LOGIN_CODE = "login-code"
+PASSWORD_RESET = "password-reset"
 _SALT = b"homenetwatch-keys-v1"
 
 

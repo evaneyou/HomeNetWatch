@@ -50,6 +50,15 @@ class Settings(BaseSettings):
     rtnp_udp_port: int = 8998
     rtnp_control_port: int = 8999
     gemini_api_key: str = ""
+    # Email for the admin: a sign-in code after the password, and a password reset link (see app/mailer.py).
+    # All three must be set for either to work. RESEND_API_KEY is a secret; EMAIL_FROM must be on a domain
+    # verified in Resend; ADMIN_EMAIL is the mailbox of the bootstrap admin account.
+    resend_api_key: str = ""
+    email_from: str = ""
+    admin_email: str = ""
+    # The dashboard's public address, such as https://hns.example.com. Reset links are built from it and never
+    # from the request's Host header, which the sender of a request controls. Empty: no reset links are sent.
+    public_url: str = ""
 
     @model_validator(mode="after")
     def _no_default_secret_in_production(self) -> "Settings":

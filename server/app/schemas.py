@@ -16,6 +16,29 @@ class LoginRequest(BaseModel):
     password: str = Field(max_length=256)
 
 
+class LoginChallengeOut(BaseModel):
+    """The password was right; a code was emailed and must come back with this challenge."""
+
+    verification_required: bool = True
+    challenge: str
+    sent_to: str
+
+
+class LoginVerifyRequest(BaseModel):
+    challenge: str = Field(max_length=1024)
+    code: str = Field(max_length=16)
+
+
+class PasswordForgotRequest(BaseModel):
+    username: str = Field(max_length=64)
+
+
+class PasswordResetRequest(BaseModel):
+    token: str = Field(max_length=1024)
+    # bcrypt reads only the first 72 bytes, so a longer password would be silently cut.
+    password: str = Field(min_length=12, max_length=72)
+
+
 class MonitorLocationIn(BaseModel):
     latitude: Optional[float] = None
     longitude: Optional[float] = None

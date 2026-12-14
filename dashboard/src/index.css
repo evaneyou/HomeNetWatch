@@ -4582,3 +4582,25 @@ button.npv-select {
     display: none;
   }
 }
+
+/* "Forgot password?" and "Back to sign in" under the sign-in button: a text link, sized for a thumb. */
+.login-link {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 0.5rem;
+  padding: 0.5rem;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.9rem;
+  text-align: center;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.login-link:hover,
+.login-link:focus-visible {
+  color: var(--text);
+}

@@ -15,6 +15,7 @@ from app.enrollment import token_hash
 from app.config import get_settings
 from app.db import SessionLocal, engine
 from app.models import (
+    AuditEvent,
     Base,
     Group,
     Issue,
@@ -325,7 +326,14 @@ def ensure_users(db: Session) -> None:
         existing = db.scalar(select(User).where(User.username == username)) or db.get(User, uid)
         if existing:
             existing.username = username
-            if not _same_password(password, existing.password_hash):
+            # A password chosen through an emailed reset link wins over the one in .env, or re-seeding would
+            # quietly put the old password back.
+            chosen = db.scalar(
+                select(AuditEvent.id)
+                .where(AuditEvent.username == username, AuditEvent.action == "password_reset")
+                .limit(1)
+            )
+            if chosen is None and not _same_password(password, existing.password_hash):
                 # A new password ends the sessions signed in with the old one.
                 existing.password_hash = hash_password(password)
                 revoke_sessions(existing)

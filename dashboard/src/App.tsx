@@ -43,52 +43,225 @@ function useDarkTheme() {
   }, []);
 }
 
+/** The server's `detail` sentence from an error answer, or a fallback. */
+function errorText(e: unknown, fallback: string): string {
+  const raw = e instanceof Error ? e.message : "";
+  try {
+    const detail = (JSON.parse(raw) as { detail?: unknown }).detail;
+    if (typeof detail === "string" && detail) return detail;
+    if (Array.isArray(detail)) return fallback;
+  } catch {
+    // not JSON: use the text as it is
+  }
+  return raw || fallback;
+}
+
+/** The reset token from an emailed link (`/#reset=…`). It is in the fragment so it never reaches a server log. */
+function resetTokenFromLocation(): string | null {
+  const match = /^#reset=(.+)$/.exec(window.location.hash);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+type LoginStep = "password" | "code" | "forgot" | "forgot-sent" | "reset" | "reset-done";
+
 function Login({ onSuccess }: { onSuccess: () => void }) {
+  const [resetToken] = useState(resetTokenFromLocation);
+  const [step, setStep] = useState<LoginStep>(resetToken ? "reset" : "password");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [challenge, setChallenge] = useState("");
+  const [sentTo, setSentTo] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const mutation = useMutation({
+
+  async function sessionOrThrow(): Promise<User> {
+    try {
+      return (await api.me()) as User;
+    } catch {
+      throw new Error("The sign-in was accepted, but the browser did not keep the session. Refresh and try again.");
+    }
+  }
+
+  function go(next: LoginStep) {
+    setError(null);
+    setStep(next);
+  }
+
+  const signIn = useMutation({
     mutationFn: async () => {
-      await api.login(username, password);
-      try {
-        return (await api.me()) as User;
-      } catch {
-        throw new Error("The password was accepted, but the browser did not keep the session. Refresh and try again.");
+      const answer = await api.login(username, password);
+      if (answer?.verification_required && answer.challenge) {
+        return { challenge: answer.challenge, sentTo: answer.sent_to ?? "your email" };
       }
+      await sessionOrThrow();
+      return null;
+    },
+    onSuccess: (pending) => {
+      if (!pending) return onSuccess();
+      setChallenge(pending.challenge);
+      setSentTo(pending.sentTo);
+      setCode("");
+      go("code");
+    },
+    onError: (e: Error) => setError(errorText(e, "Sign-in failed")),
+  });
+
+  const verify = useMutation({
+    mutationFn: async () => {
+      await api.loginVerify(challenge, code);
+      return sessionOrThrow();
     },
     onSuccess: () => onSuccess(),
-    onError: (e: Error) => setError(e.message || "Login failed"),
+    onError: (e: Error) => setError(errorText(e, "That code did not work")),
+  });
+
+  const forgot = useMutation({
+    mutationFn: () => api.forgotPassword(username),
+    onSuccess: () => go("forgot-sent"),
+    onError: (e: Error) => setError(errorText(e, "Could not ask for a reset link")),
+  });
+
+  const reset = useMutation({
+    mutationFn: () => api.resetPassword(resetToken ?? "", newPassword),
+    onSuccess: () => {
+      // Drop the used token from the address bar and the history entry.
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      setPassword("");
+      go("reset-done");
+    },
+    onError: (e: Error) => setError(errorText(e, "Could not set the new password")),
   });
 
   function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    mutation.mutate();
+    if (step === "password") signIn.mutate();
+    else if (step === "code") verify.mutate();
+    else if (step === "forgot") forgot.mutate();
+    else if (step === "reset") {
+      if (newPassword.length < 12) return setError("Use at least 12 characters.");
+      if (newPassword !== confirmPassword) return setError("The two passwords do not match.");
+      reset.mutate();
+    } else go("password");
   }
 
   return (
     <div className="login-wrap ui-compact">
       <form className="login-card" onSubmit={submit}>
         <h1>HomeNetWatch</h1>
-        <p>Sign in to view remote agent health and staged test results.</p>
-        {error && <div className="error">{error}</div>}
-        <div className="field">
-          <label htmlFor="username">Username</label>
-          <input id="username" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" />
-        </div>
-        <div className="field">
-          <label htmlFor="password">Password</label>
-          <input
-            id="password"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="current-password"
-          />
-        </div>
-        <button className="btn btn-primary" type="submit" disabled={mutation.isPending}>
-          {mutation.isPending ? "Signing in…" : "Sign in"}
-        </button>
+        {step === "password" && <p>Sign in to view remote agent health and staged test results.</p>}
+        {step === "code" && (
+          <p>
+            Enter the 6-digit code sent to {sentTo}. It works for 10 minutes.
+          </p>
+        )}
+        {step === "forgot" && <p>Enter the admin username. If it has an email address on file, a reset link is sent to it.</p>}
+        {step === "forgot-sent" && (
+          <p role="status">If that account has an email address on file, a reset link is on its way. It works once, for 30 minutes.</p>
+        )}
+        {step === "reset" && <p>Choose a new password. Every signed-in session of the account will be signed out.</p>}
+        {step === "reset-done" && <p role="status">Your password has been changed. Sign in with the new one.</p>}
+        {error && <div className="error" role="alert">{error}</div>}
+
+        {(step === "password" || step === "forgot") && (
+          <div className="field">
+            <label htmlFor="username">Username</label>
+            <input id="username" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" />
+          </div>
+        )}
+        {step === "password" && (
+          <div className="field">
+            <label htmlFor="password">Password</label>
+            <input
+              id="password"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+            />
+          </div>
+        )}
+        {step === "code" && (
+          <div className="field">
+            <label htmlFor="login-code">Sign-in code</label>
+            <input
+              id="login-code"
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              inputMode="numeric"
+              pattern="[0-9]{6}"
+              autoComplete="one-time-code"
+              autoFocus
+            />
+          </div>
+        )}
+        {step === "reset" && (
+          <>
+            <div className="field">
+              <label htmlFor="new-password">New password (12 characters or more)</label>
+              <input
+                id="new-password"
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                autoComplete="new-password"
+                minLength={12}
+                maxLength={72}
+                autoFocus
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="confirm-password">New password again</label>
+              <input
+                id="confirm-password"
+                type="password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                autoComplete="new-password"
+                maxLength={72}
+              />
+            </div>
+          </>
+        )}
+
+        {step === "password" && (
+          <button className="btn btn-primary" type="submit" disabled={signIn.isPending}>
+            {signIn.isPending ? "Signing in…" : "Sign in"}
+          </button>
+        )}
+        {step === "code" && (
+          <button className="btn btn-primary" type="submit" disabled={verify.isPending || code.length !== 6}>
+            {verify.isPending ? "Checking…" : "Verify and sign in"}
+          </button>
+        )}
+        {step === "forgot" && (
+          <button className="btn btn-primary" type="submit" disabled={forgot.isPending || !username.trim()}>
+            {forgot.isPending ? "Sending…" : "Email me a reset link"}
+          </button>
+        )}
+        {step === "reset" && (
+          <button className="btn btn-primary" type="submit" disabled={reset.isPending}>
+            {reset.isPending ? "Saving…" : "Set new password"}
+          </button>
+        )}
+        {(step === "forgot-sent" || step === "reset-done") && (
+          <button className="btn btn-primary" type="submit">
+            Back to sign in
+          </button>
+        )}
+
+        {step === "password" && (
+          <button type="button" className="login-link" onClick={() => go("forgot")}>
+            Forgot password?
+          </button>
+        )}
+        {(step === "code" || step === "forgot" || step === "reset") && (
+          <button type="button" className="login-link" onClick={() => go("password")}>
+            {step === "code" ? "Start again" : "Back to sign in"}
+          </button>
+        )}
       </form>
       <AppFooter />
     </div>

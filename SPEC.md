@@ -44,7 +44,10 @@ Agents stay on the LAN and make outbound connections only: HTTPS to port 8848 fo
 | Method | Path | Notes |
 |---|---|---|
 | `GET` | `/api/v1/healthz` | Liveness |
-| `POST` | `/api/v1/auth/login` | Cookie session |
+| `POST` | `/api/v1/auth/login` | Cookie session. Answers `202` with a challenge instead when the admin has email verification on |
+| `POST` | `/api/v1/auth/login/verify` | Finishes an admin sign-in with the emailed 6-digit code (10 minutes, 5 tries, one use) |
+| `POST` | `/api/v1/auth/password/forgot` | Emails the admin a one-time reset link (30 minutes). Always `204`, rate limited |
+| `POST` | `/api/v1/auth/password/reset` | Sets a new password from the emailed link and signs out every session |
 | `POST` | `/api/v1/auth/logout` | Clear cookie |
 | `GET` | `/api/v1/auth/me` | Current user, plus the CSRF token for enrollment actions |
 | `POST` | `/api/v1/ingest` | Remote agent Bearer ingest (idempotent by result id) |

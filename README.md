@@ -169,6 +169,7 @@ Settings are read from `.env`. Copy [`.env.example`](./.env.example) and edit it
 | `CORS_ORIGINS` | Comma-separated dashboard origins allowed to call the API |
 | `COOKIE_SECURE`, `COOKIE_SAMESITE` | Cookie flags. Set `COOKIE_SECURE=true` behind HTTPS |
 | `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_PASSWORD` | Admin account created by the seed |
+| `RESEND_API_KEY`, `EMAIL_FROM`, `ADMIN_EMAIL`, `PUBLIC_URL` | Optional. Email a sign-in code after the admin's password and a "Forgot password?" link, through Resend |
 | `BOOTSTRAP_VIEWER_USERNAME`, `BOOTSTRAP_VIEWER_PASSWORD` | Viewer account created by the seed |
 | `BOOTSTRAP_GUEST_USERNAME`, `BOOTSTRAP_GUEST_PASSWORD` | Guest account created by the seed |
 | `SERVER_HOST`, `SERVER_PORT` | Address and port the API listens on |

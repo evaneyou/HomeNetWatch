@@ -10,6 +10,17 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
 
 ## [Unreleased]
 
+### Added
+
+- **Email verification for the admin sign-in:** with a Resend API key, a sender and the admin's address in
+  `.env`, the right password is no longer enough. The server emails a 6-digit code (10 minutes, 5 tries, single
+  use) and the sign-in finishes only with it. If the email service fails the code goes to the owner's Telegram
+  chat, and if that fails too the sign-in goes ahead on the password and is audited, so the owner is never locked
+  out. Viewer and guest sign-in are unchanged.
+- **"Forgot password?" on the sign-in page:** emails the admin a one-time link (30 minutes) to choose a new
+  password. Setting it signs out every session, tells the owner on Telegram, and the new password survives a
+  re-seed. The link is built from `PUBLIC_URL`, never from the request's Host header.
+
 ### Fixed
 
 - **One stuck query could stop the whole server:** on 2026-12-13 a held database connection let requests from

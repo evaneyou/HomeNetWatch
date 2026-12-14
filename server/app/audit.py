@@ -31,6 +31,26 @@ def new_address(db: Session, username: str, address: str) -> bool:
     return db.scalar(seen.limit(1)) is None
 
 
+def tell_owner(text: str) -> bool:
+    """Send one line to the owner's Telegram chat. True when it was sent; never raises."""
+    from app import telegram
+    from app.db import SessionLocal
+
+    try:
+        with SessionLocal() as db:
+            row = db.get(TelegramSetting, 1)
+            if row is None or not (row.enabled and row.chat_id and row.bot_token_enc):
+                return False
+            token = telegram.decrypt(row.bot_token_enc)
+            if not token:
+                return False
+            telegram.send(token, row.chat_id, text)
+            return True
+    except Exception:
+        log.warning("could not send a message to the owner's Telegram chat", exc_info=True)
+        return False
+
+
 def alert_new_address(username: str, address: str) -> None:
     """Tell the owner's Telegram chat about an admin sign-in from a new address. Runs after the response is sent."""
     from app import telegram

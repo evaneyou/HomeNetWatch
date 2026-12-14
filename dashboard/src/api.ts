@@ -72,10 +72,26 @@ function csrfHeaders(token: string): Record<string, string> {
 
 export const api = {
   base: API_BASE,
+  // An admin with email verification gets a challenge back (HTTP 202) and no session yet.
   login: (username: string, password: string) =>
-    request("/api/v1/auth/login", {
+    request<{ verification_required?: boolean; challenge?: string; sent_to?: string }>("/api/v1/auth/login", {
       method: "POST",
       body: JSON.stringify({ username, password }),
+    }),
+  loginVerify: (challenge: string, code: string) =>
+    request("/api/v1/auth/login/verify", {
+      method: "POST",
+      body: JSON.stringify({ challenge, code }),
+    }),
+  forgotPassword: (username: string) =>
+    request<void>("/api/v1/auth/password/forgot", {
+      method: "POST",
+      body: JSON.stringify({ username }),
+    }),
+  resetPassword: (token: string, password: string) =>
+    request<void>("/api/v1/auth/password/reset", {
+      method: "POST",
+      body: JSON.stringify({ token, password }),
     }),
   logout: () => request("/api/v1/auth/logout", { method: "POST" }),
   // The whole app waits on this call, so it must not hang: a stalled request used to leave

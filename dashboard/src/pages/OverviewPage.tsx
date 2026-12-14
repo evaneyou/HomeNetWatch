@@ -92,18 +92,25 @@ function checkCells(cells: HealthCell[], monitorId: string, key: string, column:
   return linkLive ? matches.filter((cell) => cell.network_slug !== "wan") : matches;
 }
 
+/**
+ * The links a Web or Apps row is bad on, when every bad result is pinned on a link (Wi-Fi or Wired) and the
+ * other link is healthy. Empty when the row is fine, or when the service itself is at fault.
+ */
+function blamedLinks(cells: HealthCell[], monitorId: string, key: string, column: string): string[] {
+  if (key !== "web" && key !== "apps") return [];
+  const bad = checkCells(cells, monitorId, key, column).filter((cell) => cell.status === "degraded" || cell.status === "fail");
+  if (bad.length === 0 || bad.some((cell) => cell.cause !== "wifi" && cell.cause !== "wired")) return [];
+  return [...new Set(bad.map((cell) => (cell.cause === "wifi" ? "Wi-Fi" : "Wired")))];
+}
+
 function columnState(cells: HealthCell[], monitorId: string, key: string, column: string): CheckState {
   const matches = checkCells(cells, monitorId, key, column);
-  if (key === "web" || key === "apps") {
-    // When degradation on one link is attributed to that physical link (Wi-Fi or Wired) while the sibling link is healthy,
-    // do not blame the Web or Apps service chip.
-    const serviceCells = matches.filter((cell) => cell.cause !== "wifi" && cell.cause !== "wired");
-    const pool = serviceCells.length > 0 ? serviceCells : matches;
-    const statuses = pool.map((cell) => (cell.cause === "wifi" || cell.cause === "wired" ? ("ok" as CheckState) : mapState(cell.status)));
-    return statuses.reduce<CheckState>((worst, state) => (STATE_RANK[state] > STATE_RANK[worst] ? state : worst), "unknown");
-  }
   const statuses = matches.map((cell) => mapState(cell.status));
-  return statuses.reduce<CheckState>((worst, state) => (STATE_RANK[state] > STATE_RANK[worst] ? state : worst), "unknown");
+  const worst = statuses.reduce<CheckState>((acc, state) => (STATE_RANK[state] > STATE_RANK[acc] ? state : acc), "unknown");
+  // Bad on one link only: the service still works on the other, so the row is amber, never red, and its text
+  // names the link. It used to stay green ("Calls clear") right under a link row saying its app checks failed.
+  if (worst === "down" && blamedLinks(cells, monitorId, key, column).length > 0) return "slow";
+  return worst;
 }
 
 /** The link cell when its own path passes and only its web or app checks raised it, else undefined. */
@@ -134,6 +141,10 @@ function isStale(cells: HealthCell[], monitorId: string, key: string, column: st
 
 function columnDetail(cells: HealthCell[], monitorId: string, key: string, column: string, state: CheckState): string {
   if (state === "unknown" && isStale(cells, monitorId, key, column)) return "No recent data";
+  if (state === "slow" || state === "down") {
+    const links = blamedLinks(cells, monitorId, key, column);
+    if (links.length > 0) return `Not passing on ${join(links)}`;
+  }
   if ((state === "slow" || state === "down") && promotedCell(cells, monitorId, key, column)) {
     return promotedDetail(cells, monitorId, key);
   }
@@ -260,10 +271,11 @@ function viewOf(data: Summary, regionById: Map<string, string | null>) {
   const locations = data.monitors.map((monitor) => {
     const diag = data.diagnoses?.[monitor.id];
     const android = isAndroid(monitor.platform);
-    const checks = CHECKS.filter((check) => !android || ANDROID_CHECKS.has(check.key)).map((check) => {
+    const offline = monitor.status === "offline";
+    const liveChecks = CHECKS.filter((check) => !android || ANDROID_CHECKS.has(check.key)).map((check) => {
       if (android && check.key === "wifi") {
         const state = androidWifiState(data.matrix, monitor.id);
-        return { ...check, state, detail: ANDROID_WIFI_DETAIL[state], promoted: false, stale: false, what: ANDROID_WIFI_WHAT, href: `/monitors/${monitor.id}` };
+        return { ...check, state, detail: ANDROID_WIFI_DETAIL[state], promoted: false, linkOnly: false, stale: false, what: ANDROID_WIFI_WHAT, href: `/monitors/${monitor.id}` };
       }
       const state = columnState(data.matrix, monitor.id, check.key, check.column);
       const wifiId = slugNetworkId(data.matrix, monitor.id, "wifi");
@@ -276,11 +288,18 @@ function viewOf(data: Summary, regionById: Map<string, string | null>) {
         state,
         detail: columnDetail(data.matrix, monitor.id, check.key, check.column, state),
         promoted: (state === "slow" || state === "down") && promotedCell(data.matrix, monitor.id, check.key, check.column) !== undefined,
+        linkOnly: (state === "slow" || state === "down") && blamedLinks(data.matrix, monitor.id, check.key, check.column).length > 0,
         stale: state === "unknown" && isStale(data.matrix, monitor.id, check.key, check.column),
         what: CHECK_WHAT[check.key],
         href: checkHref(monitor.id, check.key, networkId),
       };
     });
+    // An agent that has stopped checking in has no current results. Its rows used to keep the last ones it
+    // sent, so an offline card sat above green "Voice clear" and "Calls clear" rows with live-looking numbers.
+    const since = monitor.last_seen_at ? `No data since ${when(monitor.last_seen_at)}` : "No data";
+    const checks = offline
+      ? liveChecks.map((check) => ({ ...check, state: "unknown" as CheckState, detail: since, promoted: false, linkOnly: false, stale: true }))
+      : liveChecks;
     const labels = (state: CheckState) => checks.filter((check) => check.state === state).map((check) => check.label);
     const down = labels("down");
     const slow = labels("slow");
@@ -290,11 +309,11 @@ function viewOf(data: Summary, regionById: Map<string, string | null>) {
     let mood: Mood = "happy";
     let blurb = "Everything here is happy and humming.";
     let reason = `The remote probe is online and all active checks (${join(checks.map((check) => check.label))}) are passing within their latency, jitter, and packet-loss thresholds.`;
-    if (monitor.status === "offline") {
+    if (offline) {
       mood = "down";
       blurb = "Remote probe is offline and has stopped checking in.";
       reason =
-        `The face is coral red with a frown because the remote ${android ? "Android" : "Raspberry Pi"} probe has stopped checking in for over 5 minutes, so live network health cannot be verified.`;
+        `The face is coral red with a frown because the remote ${android ? "Android" : "Raspberry Pi"} probe has stopped checking in${monitor.last_seen_at ? ` (last heard from at ${when(monitor.last_seen_at)})` : ""}, so live network health cannot be verified.`;
     } else if (diag?.cause === "bandwidth" && (down.length > 0 || slow.length > 0)) {
       mood = down.length > 0 ? "down" : "slow";
       blurb = "ISP bandwidth drop is degrading Wired, Wi-Fi, and Apps.";
@@ -318,11 +337,18 @@ function viewOf(data: Summary, regionById: Map<string, string | null>) {
     } else if (slow.length > 0) {
       mood = "slow";
       const slowChecks = checks.filter((check) => check.state === "slow");
-      // A link raised only by its web or app checks is not slow itself: say what is not passing.
-      blurb = slowChecks.every((check) => check.promoted)
-        ? `${slowChecks.map((check) => check.detail).join(". ")}.`
-        : `${join(slow)} ${slow.length === 1 ? "is" : "are"} running slow.`;
-      reason = diag?.summary ?? `The face is amber yellow with a flat expression because ${join(slow)} ${slow.length === 1 ? "is" : "are"} experiencing elevated latency, jitter, or packet loss.`;
+      // A Web or Apps row that is bad on one link only is already told by that link's row: do not name it twice.
+      const named = slowChecks.filter((check) => !check.linkOnly);
+      const names = (named.length > 0 ? named : slowChecks).map((check) => check.label);
+      if (named.length === 0) {
+        blurb = `${slowChecks.map((check) => `${check.label} ${check.detail.charAt(0).toLowerCase()}${check.detail.slice(1)}`).join(". ")}.`;
+      } else if (named.every((check) => check.promoted)) {
+        // A link raised only by its web or app checks is not slow itself: say what is not passing.
+        blurb = `${named.map((check) => check.detail).join(". ")}.`;
+      } else {
+        blurb = `${join(names)} ${names.length === 1 ? "is" : "are"} running slow.`;
+      }
+      reason = diag?.summary ?? `The face is amber yellow with a flat expression because ${join(names)} ${names.length === 1 ? "is" : "are"} experiencing elevated latency, jitter, or packet loss.`;
     } else if (unknown.length > 0) {
       const ok = labels("ok");
       const quiet = checks.filter((check) => check.key !== "apps" && check.state === "unknown" && check.stale).map((check) => check.label);
@@ -565,7 +591,12 @@ export default function OverviewPage() {
               {online} of {view.locations.length} {view.locations.length === 1 ? "agent" : "agents"} reporting
             </li>
             <li>
-              <Link to="/issues">{openCount === 0 ? "No open issues" : `${openCount} open ${openCount === 1 ? "issue" : "issues"}`}</Link>
+              {openCount === 0 && (overall === "down" || overall === "slow") ? (
+                // Trouble on a card with nothing in the issues list: point at the card, not at "No open issues".
+                <Link to={`/monitors/${view.locations[0].id}`}>See what is wrong</Link>
+              ) : (
+                <Link to="/issues">{openCount === 0 ? "No open issues" : `${openCount} open ${openCount === 1 ? "issue" : "issues"}`}</Link>
+              )}
             </li>
             <li>Checked {when(data.generated_at)}</li>
           </ul>
@@ -625,7 +656,7 @@ export default function OverviewPage() {
                     <li>
                       <span className={`dot ${location.probeOnline ? "ok" : "down"}`} />
                       <span>
-                        <strong>Remote Probe:</strong> {location.probeOnline ? "Online & checking in" : "Offline (>5 min)"}
+                        <strong>Remote Probe:</strong> {location.probeOnline ? "Online & checking in" : "Offline, not checking in"}
                       </span>
                     </li>
                     {location.checks.map((check) => (

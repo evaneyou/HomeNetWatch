@@ -23,6 +23,9 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
 
 ### Fixed
 
+- **The sign-in code box vanished on a phone:** switching to the mail app to read the code often made the
+  browser reload the page, which went back to the password step, so the code could never be entered. The pending
+  sign-in is now kept in the browser for its 10 minutes, and the code box is still there on return.
 - **One stuck query could stop the whole server:** on 2026-12-13 a held database connection let requests from
   one agent queue up, one a minute, until all 15 pooled connections were in use and every agent request failed
   for 11 minutes. Server connections now carry Postgres limits (5 minutes per statement, 30 seconds per lock

@@ -608,9 +608,11 @@ export default function App() {
     // dropped connection gets one more try before the page says it cannot reach the server.
     retry: (failures, error) => !(error instanceof ApiError) && failures < 1,
     refetchInterval: false,
-    // While signed out, coming back to the tab must not re-ask: a phone that is still reconnecting fails that
-    // request, the sign-in form is swapped for "Couldn't reach" and loses the code step.
-    refetchOnWindowFocus: (query) => query.state.data !== undefined,
+    // While signed out, coming back to the tab or the network must not re-ask: a phone that is still
+    // reconnecting fails that request, and the sign-in form is swapped out and loses what was typed.
+    // "Couldn't reach" (not an answer from the server) still retries on both.
+    refetchOnWindowFocus: (query) => !(query.state.error instanceof ApiError),
+    refetchOnReconnect: (query) => !(query.state.error instanceof ApiError),
   });
 
   if (me.isLoading) {

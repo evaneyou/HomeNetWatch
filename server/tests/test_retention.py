@@ -194,3 +194,22 @@ def test_retention_averages_old_samples_and_drops_anything_past_two_years():
         session.execute(text("DELETE FROM groups WHERE id = :gid"), {"gid": group.id})
         session.commit()
         session.close()
+
+
+def test_retention_commits_between_its_steps_when_given_a_checkpoint():
+    # 2026-12-14: as one transaction it held row locks on the health rows it deleted for 16 minutes after a
+    # restart, and every agent health report failed until it finished.
+    engine = create_engine(
+        os.environ.get("DATABASE_URL", "postgresql+psycopg://hns:hns-dev-password@127.0.0.1:55432/hns"),
+        pool_pre_ping=True,
+    )
+    session = sessionmaker(bind=engine, expire_on_commit=False)()
+    calls: list[int] = []
+    try:
+        apply_retention(session, datetime(2020, 1, 1, tzinfo=timezone.utc), checkpoint=lambda: calls.append(1))
+    finally:
+        session.rollback()
+        session.close()
+        engine.dispose()
+    # The first checkpoint comes straight after the health rows are deleted, before the long roll-ups.
+    assert len(calls) >= 6

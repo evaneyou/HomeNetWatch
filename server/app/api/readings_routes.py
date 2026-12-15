@@ -169,10 +169,14 @@ def _fill_app_cells(db: Session, monitors: list[Monitor], networks: list[Network
                     ~SyntheticSample.sample_key.startswith("day:"),
                 )
                 .order_by(desc(SyntheticSample.recorded_at))
-                .limit(3)
+                .limit(RECENT_APP_SAMPLES)
             ).all()
             if not rows or rows[0].recorded_at < cutoff:
                 continue
+            # A fault that comes and goes passes on one link at the instant the page asks. Remember it.
+            if sum(1 for row in rows if row.recorded_at >= cutoff and row.verdict == "fail") >= 2:
+                cell.recently_bad = True
+            rows = rows[:3]
             if cell.last_test_at is None or rows[0].recorded_at > cell.last_test_at:
                 cell.last_test_at = rows[0].recorded_at
             fails = sum(1 for row in rows if row.verdict == "fail")
@@ -187,6 +191,9 @@ def _fill_app_cells(db: Session, monitors: list[Monitor], networks: list[Network
             if flow_status in ("fail", "degraded"):
                 cell.failing_tests += 1
 
+
+# How many of a stream's newest samples (within 15 minutes) decide whether its link was bad lately.
+RECENT_APP_SAMPLES = 15
 
 # A device checks in every minute. On the dashboard it reads as offline once it has missed two check-ins and
 # half of a third. It used to take five minutes, during which a device with no power still read as online.
@@ -330,11 +337,15 @@ def _attribute_root_causes(
         any_web_ok = (w_web is not None and w_web.status == "ok") or (
             f_web is not None and f_web.status == "ok"
         )
+        # Bad on both links now, or bad on one now and on the other within the last 15 minutes. Loss that
+        # comes and goes on both links is upstream, whichever link happens to pass at this instant.
         both_apps_bad = (
             w_apps is not None
             and f_apps is not None
-            and w_apps.status in bad_states
-            and f_apps.status in bad_states
+            and (
+                (w_apps.status in bad_states and (f_apps.status in bad_states or f_apps.recently_bad))
+                or (f_apps.status in bad_states and w_apps.recently_bad)
+            )
         )
 
         # Case 1a: Bandwidth collapse across both links (or one link with both apps failing) -> shared ISP bandwidth issue

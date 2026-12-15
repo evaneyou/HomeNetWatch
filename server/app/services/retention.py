@@ -13,7 +13,7 @@ import logging
 import uuid
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -54,7 +54,9 @@ _METRIC_KEYS = ("rtt_ms", "loss_pct", "total_ms", "up_mbps", "down_mbps")
 def run_retention() -> None:
     db = SessionLocal()
     try:
-        apply_retention(db, datetime.now(timezone.utc))
+        # Commit after each step. As one transaction this ran for 16 minutes after a restart and held row
+        # locks on the health rows it had deleted, so every agent health report failed until it finished.
+        apply_retention(db, datetime.now(timezone.utc), checkpoint=db.commit)
         db.commit()
     except Exception:
         db.rollback()
@@ -63,7 +65,7 @@ def run_retention() -> None:
         db.close()
 
 
-def apply_retention(db: Session, now: datetime) -> dict[str, int]:
+def apply_retention(db: Session, now: datetime, checkpoint: Optional[Callable[[], None]] = None) -> dict[str, int]:
     """Roll up and delete measurement rows.
 
     ``now - 60 days`` through ``now`` stays raw.
@@ -73,6 +75,12 @@ def apply_retention(db: Session, now: datetime) -> dict[str, int]:
     """
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
+
+    def done() -> None:
+        # Each step is safe to keep without the ones after it: a later run picks up where this one stopped.
+        if checkpoint is not None:
+            checkpoint()
+
     hourly_before = now - timedelta(days=RAW_DAYS)
     daily_before = _subtract_months(now, 12)
     delete_before = _subtract_months(now, 24)
@@ -92,6 +100,7 @@ def apply_retention(db: Session, now: datetime) -> dict[str, int]:
     deleted_health = db.execute(
         delete(MonitorHealth).where(MonitorHealth.reported_at < now - timedelta(days=7))
     ).rowcount
+    done()
     deleted_traces = db.execute(
         delete(AdhocTrace).where(AdhocTrace.requested_at < now - timedelta(days=7))
     ).rowcount
@@ -135,14 +144,20 @@ def apply_retention(db: Session, now: datetime) -> dict[str, int]:
         delete(GuestVisit).where(GuestVisit.visited_at < now - timedelta(days=guest_visits.RETENTION_DAYS))
     ).rowcount
 
+    done()
     daily_results = _rollup_results(db, delete_before, daily_before, "day")
+    done()
     hourly_results = _rollup_results(db, daily_before, hourly_before, "hour")
+    done()
     daily_wifi = _rollup_wifi(db, delete_before, daily_before, "day")
     hourly_wifi = _rollup_wifi(db, daily_before, hourly_before, "hour")
+    done()
     daily_channels = _rollup_channels(db, delete_before, daily_before, "day")
     hourly_channels = _rollup_channels(db, daily_before, hourly_before, "hour")
+    done()
     daily_clients = _rollup_clients(db, delete_before, daily_before, "day")
     hourly_clients = _rollup_clients(db, daily_before, hourly_before, "hour")
+    done()
     # Imported here: app.synthetic reaches back into the services package.
     from app.synthetic import rollup_samples
 

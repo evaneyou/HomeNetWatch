@@ -407,6 +407,9 @@ class HealthCell(BaseModel):
     # True when the cell has results but the newest is too old to show as the current state. Its status is
     # then "unknown".
     stale: bool = False
+    # Apps cells only: real-time streams on this link failed more than once in the last 15 minutes, even if
+    # the newest samples pass. Keeps an on-and-off fault on both links from being blamed on one of them.
+    recently_bad: bool = False
 
 
 class IssueSummary(BaseModel):

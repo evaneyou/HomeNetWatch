@@ -23,6 +23,22 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
 
 ### Fixed
 
+- **The sign-in code box vanished on a phone:** switching to the mail app to read the code often made the
+  browser reload the page, which went back to the password step, so the code could never be entered. The pending
+  sign-in is now kept in the browser for its 10 minutes, and the code box is still there on return.
+- **Agent health reports failed for 16 minutes after every server restart:** the daily clean-up runs at
+  start-up as one transaction. It deleted old health rows first and then spent 16 minutes on roll-ups, holding
+  locks on those rows, so each agent's health report timed out waiting (2026-12-14, 12:13 to 12:30, 156 failed
+  reports and a hole in both agents' health history). The clean-up now commits after each step.
+- **The Home page contradicted itself:** an agent that had gone offline kept green "Voice clear" and "Calls
+  clear" rows with live-looking numbers; its rows now read "No data since" the time it last reported. An Apps or
+  Web row that was failing on one link stayed green under a link row saying its app checks were not passing; it
+  is now amber and names the link. With trouble on a card and nothing in the issues list, the header said "No
+  open issues" beside "having trouble"; it now links to the card that is in trouble.
+- **App trouble on both links was blamed on Wired:** packet loss that came and went on Wi-Fi and Wired alike
+  read as "App checks not passing on Wired" whenever the Wi-Fi samples happened to pass at that instant. A link
+  whose streams failed in the last 15 minutes no longer counts as healthy, so this reads as a shared upstream
+  problem.
 - **One stuck query could stop the whole server:** on 2026-12-13 a held database connection let requests from
   one agent queue up, one a minute, until all 15 pooled connections were in use and every agent request failed
   for 11 minutes. Server connections now carry Postgres limits (5 minutes per statement, 30 seconds per lock

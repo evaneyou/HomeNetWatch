@@ -64,14 +64,50 @@ function resetTokenFromLocation(): string | null {
 
 type LoginStep = "password" | "code" | "forgot" | "forgot-sent" | "reset" | "reset-done";
 
+// A phone often reloads the page while you switch to the mail app for the code. The pending sign-in is kept
+// here so the code box is still there when you come back. The challenge is useless without the emailed code,
+// and the server refuses it after 10 minutes, so it is kept no longer than that.
+const PENDING_KEY = "hnw-pending-sign-in";
+const PENDING_MS = 10 * 60 * 1000;
+type Pending = { challenge: string; sentTo: string; expires: number };
+
+function loadPending(): Pending | null {
+  try {
+    const raw = window.localStorage.getItem(PENDING_KEY);
+    const pending = raw ? (JSON.parse(raw) as Pending) : null;
+    if (pending && typeof pending.challenge === "string" && pending.expires > Date.now()) return pending;
+  } catch {
+    // Storage blocked or the value is damaged: start from the password.
+  }
+  clearPending();
+  return null;
+}
+
+function savePending(challenge: string, sentTo: string) {
+  try {
+    window.localStorage.setItem(PENDING_KEY, JSON.stringify({ challenge, sentTo, expires: Date.now() + PENDING_MS }));
+  } catch {
+    // Private mode can refuse storage. The code step still works while the page stays open.
+  }
+}
+
+function clearPending() {
+  try {
+    window.localStorage.removeItem(PENDING_KEY);
+  } catch {
+    // Nothing to clear.
+  }
+}
+
 function Login({ onSuccess }: { onSuccess: () => void }) {
   const [resetToken] = useState(resetTokenFromLocation);
-  const [step, setStep] = useState<LoginStep>(resetToken ? "reset" : "password");
+  const [pending] = useState(() => (resetToken ? null : loadPending()));
+  const [step, setStep] = useState<LoginStep>(resetToken ? "reset" : pending ? "code" : "password");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
-  const [challenge, setChallenge] = useState("");
-  const [sentTo, setSentTo] = useState("");
+  const [challenge, setChallenge] = useState(pending?.challenge ?? "");
+  const [sentTo, setSentTo] = useState(pending?.sentTo ?? "");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -86,6 +122,7 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
 
   function go(next: LoginStep) {
     setError(null);
+    if (next !== "code") clearPending();
     setStep(next);
   }
 
@@ -102,6 +139,7 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
       if (!pending) return onSuccess();
       setChallenge(pending.challenge);
       setSentTo(pending.sentTo);
+      savePending(pending.challenge, pending.sentTo);
       setCode("");
       go("code");
     },
@@ -113,7 +151,10 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
       await api.loginVerify(challenge, code);
       return sessionOrThrow();
     },
-    onSuccess: () => onSuccess(),
+    onSuccess: () => {
+      clearPending();
+      onSuccess();
+    },
     onError: (e: Error) => setError(errorText(e, "That code did not work")),
   });
 
@@ -567,6 +608,11 @@ export default function App() {
     // dropped connection gets one more try before the page says it cannot reach the server.
     retry: (failures, error) => !(error instanceof ApiError) && failures < 1,
     refetchInterval: false,
+    // While signed out, coming back to the tab or the network must not re-ask: a phone that is still
+    // reconnecting fails that request, and the sign-in form is swapped out and loses what was typed.
+    // "Couldn't reach" (not an answer from the server) still retries on both.
+    refetchOnWindowFocus: (query) => !(query.state.error instanceof ApiError),
+    refetchOnReconnect: (query) => !(query.state.error instanceof ApiError),
   });
 
   if (me.isLoading) {

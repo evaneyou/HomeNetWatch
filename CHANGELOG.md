@@ -30,6 +30,8 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
 
 ### Fixed
 
+- **Deleting a remote agent that had an issue on record failed with a server error:** the code that closes the
+  agent's open issues used a name it never imported. Found by the new lint check; a test now covers it.
 - **The sign-in code box vanished on a phone:** switching to the mail app to read the code often made the
   browser reload the page, which went back to the password step, so the code could never be entered. The pending
   sign-in is now kept in the browser for its 10 minutes, and the code box is still there on return.

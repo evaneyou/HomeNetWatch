@@ -24,7 +24,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey 
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey  # noqa: E402
 
 from app.api.enrollment_routes import CHECK_IN_PATH, NONCE_PATH, POLL_PATH  # noqa: E402
-from app.auth import account_failures, hash_password, login_failures  # noqa: E402
+from app.auth import account_failures, login_failures  # noqa: E402
 from app.config import get_settings  # noqa: E402
 from app.db import get_db  # noqa: E402
 from app.enrollment import limiter, nonces, signed_message, token_hash  # noqa: E402

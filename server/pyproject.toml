@@ -50,6 +50,14 @@ packages = ["app"]
 [tool.hatch.build.targets.sdist]
 include = ["app", "alembic", "alembic.ini", "README.md"]
 
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+# Mistakes only, not style: syntax errors, undefined names, unused imports and variables, and the like.
+select = ["F", "E9"]
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]

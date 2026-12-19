@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from app import alerts
 from app.internet_tests import ensure_internet_tests
-from app.models import MonitorStatus, Network, ResultStatus, Test, TestKind, TestResult
+from app.models import MonitorStatus, Network, ResultStatus, Test, TestResult
 from tests.test_ingest import _make_monitor
 
 NOW = datetime(2026, 12, 11, 15, 0, tzinfo=timezone.utc)

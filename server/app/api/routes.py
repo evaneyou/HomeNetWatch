@@ -10,7 +10,7 @@ from typing import Annotated, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from sqlalchemy import and_, delete, desc, func, select
+from sqlalchemy import delete, desc, func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.common import TRACE_WAIT, _device_name, _name_taken, _resolve_monitor_identity, monitor_admin_out
@@ -21,10 +21,10 @@ from app.models import (
     AdhocTrace,
     AuditEvent,
     Issue,
+    IssueStatus,
     Monitor,
     MonitorHealth,
     MonitorStatus,
-    Network,
     SyntheticProfile,
     SyntheticRun,
     Test,

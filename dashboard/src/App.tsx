@@ -1,39 +1,66 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import type { ComponentType, FormEvent } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ApiError, api } from "./api";
 import { GuestGate, useGuestIdle } from "./guestGate";
-import IssueDetailPage from "./pages/IssueDetailPage";
-import IssuesPage from "./pages/IssuesPage";
-import MonitorOnboardingPage from "./pages/MonitorOnboardingPage";
-import RemoteAgentPage from "./pages/RemoteAgentPage";
-import AboutPage, { VersionHistoryPage } from "./pages/AboutPage";
 import OverviewPage from "./pages/OverviewPage";
-import MonitorLogPage from "./pages/MonitorLogPage";
-import MonitorPage from "./pages/MonitorPage";
-import SettingsLayout from "./pages/SettingsLayout";
-import PathPage from "./pages/PathPage";
-import AirwavesLayout from "./pages/airwaves/shared";
-import AirwavesOverview from "./pages/airwaves/OverviewPage";
-import AirwavesNetworks from "./pages/airwaves/NetworksPage";
-import AirwavesChannels from "./pages/airwaves/ChannelsPage";
-import AirwavesClients from "./pages/airwaves/ClientsPage";
-import AirwavesSecurity from "./pages/airwaves/SecurityPage";
-import GuestVisitsPage from "./pages/GuestVisitsPage";
-import InternetServicePage from "./pages/InternetServicePage";
-import SyntheticPage from "./pages/SyntheticPage";
-import TelegramPage from "./pages/TelegramPage";
-import GeminiPage from "./pages/GeminiPage";
-import WebServicesPage from "./pages/WebServicesPage";
-import ConnectionDiagramPage from "./pages/ConnectionDiagramPage";
-import TestPage from "./pages/TestPage";
 import AppFooter from "./components/AppFooter";
-import KpiPage from "./pages/KpiPage";
-import ServerHealthPage, { ServerHealthPackagePage } from "./pages/ServerHealthPage";
-import NetworkTestPage from "./pages/NetworkTestPage";
-import SpeedTestPage from "./pages/SpeedTestPage";
 import type { User } from "./types";
+
+// After a deploy, a tab opened on the old version asks for page files that no longer exist. Reload once to pick
+// up the new version instead of showing a broken page; the flag stops a reload loop if the file is truly gone.
+function lazyPage<T extends { default: ComponentType }>(load: () => Promise<T>) {
+  return lazy(() =>
+    load().then(
+      (module) => {
+        sessionStorage.removeItem("hnw-reloaded-for-update");
+        return module;
+      },
+      (error) => {
+        if (!sessionStorage.getItem("hnw-reloaded-for-update")) {
+          sessionStorage.setItem("hnw-reloaded-for-update", "1");
+          window.location.reload();
+          return new Promise<T>(() => {});
+        }
+        throw error;
+      },
+    ),
+  );
+}
+
+// Every page but Home loads when it is first opened, so the first visit downloads only what Home needs.
+const IssueDetailPage = lazyPage(() => import("./pages/IssueDetailPage"));
+const IssuesPage = lazyPage(() => import("./pages/IssuesPage"));
+const MonitorOnboardingPage = lazyPage(() => import("./pages/MonitorOnboardingPage"));
+const RemoteAgentPage = lazyPage(() => import("./pages/RemoteAgentPage"));
+const AboutPage = lazyPage(() => import("./pages/AboutPage"));
+const MonitorLogPage = lazyPage(() => import("./pages/MonitorLogPage"));
+const MonitorPage = lazyPage(() => import("./pages/MonitorPage"));
+const SettingsLayout = lazyPage(() => import("./pages/SettingsLayout"));
+const PathPage = lazyPage(() => import("./pages/PathPage"));
+const AirwavesLayout = lazyPage(() => import("./pages/airwaves/shared"));
+const AirwavesOverview = lazyPage(() => import("./pages/airwaves/OverviewPage"));
+const AirwavesNetworks = lazyPage(() => import("./pages/airwaves/NetworksPage"));
+const AirwavesChannels = lazyPage(() => import("./pages/airwaves/ChannelsPage"));
+const AirwavesClients = lazyPage(() => import("./pages/airwaves/ClientsPage"));
+const AirwavesSecurity = lazyPage(() => import("./pages/airwaves/SecurityPage"));
+const GuestVisitsPage = lazyPage(() => import("./pages/GuestVisitsPage"));
+const InternetServicePage = lazyPage(() => import("./pages/InternetServicePage"));
+const SyntheticPage = lazyPage(() => import("./pages/SyntheticPage"));
+const TelegramPage = lazyPage(() => import("./pages/TelegramPage"));
+const GeminiPage = lazyPage(() => import("./pages/GeminiPage"));
+const WebServicesPage = lazyPage(() => import("./pages/WebServicesPage"));
+const ConnectionDiagramPage = lazyPage(() => import("./pages/ConnectionDiagramPage"));
+const TestPage = lazyPage(() => import("./pages/TestPage"));
+const KpiPage = lazyPage(() => import("./pages/KpiPage"));
+const ServerHealthPage = lazyPage(() => import("./pages/ServerHealthPage"));
+const NetworkTestPage = lazyPage(() => import("./pages/NetworkTestPage"));
+const SpeedTestPage = lazyPage(() => import("./pages/SpeedTestPage"));
+const VersionHistoryPage = lazyPage(() => import("./pages/AboutPage").then((m) => ({ default: m.VersionHistoryPage })));
+const ServerHealthPackagePage = lazyPage(() =>
+  import("./pages/ServerHealthPage").then((m) => ({ default: m.ServerHealthPackagePage })),
+);
 
 function useDarkTheme() {
   useEffect(() => {
@@ -548,6 +575,7 @@ function Shell({ role, onLogout }: { role: User["role"]; onLogout: () => void })
         </div>
       </header>
       <main className="main">
+        <Suspense fallback={<div className="state-box">Loading…</div>}>
         <Routes>
           <Route path="/" element={<OverviewPage />} />
           <Route path="/path" element={<PathPage />} />
@@ -592,6 +620,7 @@ function Shell({ role, onLogout }: { role: User["role"]; onLogout: () => void })
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Suspense>
       </main>
       <AppFooter />
       </div>

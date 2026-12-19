@@ -8,7 +8,7 @@ from typing import Annotated, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import Select, and_, desc, func, literal, or_, select, text, union_all
+from sqlalchemy import Select, desc, func, literal, or_, select, text, union_all
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.rf_routes import rf_alert_severity

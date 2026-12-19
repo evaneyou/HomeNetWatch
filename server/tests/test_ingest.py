@@ -414,3 +414,28 @@ def test_agent_logs_and_unified_timeline(client: TestClient, db):
     assert "wireless flow restarted after 3 missing intervals" in unified_messages
     assert "wireless: rtnp-send exited with code 1" in unified_messages
 
+
+
+def test_deleting_an_agent_with_an_open_issue_resolves_the_issue(client: TestClient, db):
+    # The delete path closes the agent's open issues. It named IssueStatus without importing it, so deleting
+    # any agent that had an issue on record failed with a server error (found by lint, 2026-12-19).
+    from app.models import Issue, IssueSeverity, IssueStatus
+
+    monitor, _token = _make_monitor(db, f"Doomed {uuid.uuid4().hex[:6]}")
+    issue = Issue(
+        group_id=db.info["group_id"],
+        monitor_id=monitor.id,
+        title="Doomed agent is offline",
+        summary="It stopped checking in.",
+        severity=IssueSeverity.warning,
+        status=IssueStatus.open,
+        opened_at=datetime.now(timezone.utc),
+    )
+    db.add(issue)
+    db.commit()
+
+    csrf = login(client)
+    assert client.delete(f"/api/v1/monitors/{monitor.id}", headers=csrf).status_code == 204
+    db.expire_all()
+    closed = db.get(Issue, issue.id)
+    assert closed.status == IssueStatus.resolved and closed.resolved_at is not None and closed.monitor_id is None

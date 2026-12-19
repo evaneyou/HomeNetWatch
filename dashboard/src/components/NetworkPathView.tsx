@@ -313,7 +313,6 @@ export default function NetworkPathView({
                 autoCorrect="off"
                 spellCheck={false}
                 maxLength={300}
-                // eslint-disable-next-line jsx-a11y/no-autofocus
                 autoFocus
                 onChange={(event) => setHostText(event.target.value)}
                 onKeyDown={(event) => {

@@ -9,8 +9,7 @@ import HealthTicks from "./HealthTicks";
 import LimitShareChart from "./LimitShareChart";
 import { TimeAxis } from "./InternetDetail";
 
-const RANGES = ["1h", "6h", "12h", "24h", "7d", "30d"] as const;
-type Range = (typeof RANGES)[number];
+type Range = "1h" | "6h" | "12h" | "24h" | "7d" | "30d";
 
 type Point = {
   t: string;

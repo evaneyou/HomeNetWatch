@@ -22,7 +22,7 @@ from typing import Any, Optional
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Date, DateTime, case, cast, delete, func, literal, select
+from sqlalchemy import Date, DateTime, cast, delete, func, literal, select
 from sqlalchemy.orm import Session, aliased
 
 from app.internet_tests import CLOUDFLARE_SLUG, WEB_SERVICES

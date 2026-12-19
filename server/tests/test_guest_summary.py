@@ -3,7 +3,6 @@
 from fastapi.testclient import TestClient
 
 from app import geoip
-from app.main import app
 from tests.conftest import login
 from tests.test_guest_login import _ensure_guest
 

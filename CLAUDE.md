@@ -32,6 +32,7 @@ uv sync --extra dev
 uv run alembic upgrade head
 uv run python -m app.seed                    # demo seed, dev only
 uv run pytest -q                             # server tests
+uvx ruff@0.16.9 check app tests                  # lint for mistakes (CI runs this)
 uv run uvicorn app.main:app --reload --port 8847
 
 ./scripts/test-server.sh                     # same tests in a throwaway container (hns_test database)
@@ -39,6 +40,7 @@ uv run uvicorn app.main:app --reload --port 8847
 cd dashboard
 npm ci
 npm run dev                                  # http://127.0.0.1:3847
+npm run lint                                 # ESLint, mistakes only (CI runs this)
 npm run build                                # type-check + production build (CI runs this)
 ```
 

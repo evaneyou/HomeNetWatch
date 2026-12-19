@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from datetime import datetime, timedelta, timezone
-from typing import Annotated, Optional
+from typing import Annotated, NamedTuple, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -247,6 +247,241 @@ def mark_stale(tests: list, cell_map: dict, now_utc: datetime) -> None:
             cell.cause = None
 
 
+# How bad a cell is, for promoting one cell to at least another's state.
+_RANK = {"ok": 0, "degraded": 1, "fail": 2, "unknown": -1}
+_BAD_STATES = {"degraded", "fail"}
+
+
+class _Cells(NamedTuple):
+    """One agent's Internet, Web and Apps cells on each link. A link the agent lacks has None."""
+
+    w_inet: Optional[HealthCell]
+    f_inet: Optional[HealthCell]
+    w_web: Optional[HealthCell]
+    f_web: Optional[HealthCell]
+    w_apps: Optional[HealthCell]
+    f_apps: Optional[HealthCell]
+
+
+def _blame_offline_agent(monitor: Monitor, cells: _Cells, diagnoses: dict[str, dict[str, str]]) -> None:
+    """The agent stopped checking in: its bad cells are the agent's fault, not the network's."""
+    w_inet, f_inet, w_web, f_web, w_apps, f_apps = cells
+    bad_states = _BAD_STATES
+    diagnoses[str(monitor.id)] = {
+        "cause": "agent",
+        "title": "Remote probe offline",
+        "summary": "The remote agent has stopped checking in. Check power, local router, or the server tunnel.",
+    }
+    for cell in (w_inet, f_inet, w_web, f_web, w_apps, f_apps):
+        if cell is not None and cell.status in bad_states:
+            cell.cause = "agent"
+
+
+def _blame_tunnel(monitor: Monitor, cells: _Cells, diagnoses: dict[str, dict[str, str]], now_utc: datetime) -> bool:
+    """A link's measurement tunnel is down while its public web works. True when that explains the agent's cells."""
+    w_inet, f_inet, w_web, f_web, w_apps, f_apps = cells
+    bad_states = _BAD_STATES
+    from app.services.link_correlation import tunnel_configured, tunnel_is_stale
+
+    # Measurement tunnel down: public web on that link still works, path/apps to the server do not.
+    tunnel_hit = False
+    for link_name, inet, web, apps, label in (
+        ("wireless", f_inet, f_web, f_apps, "Wi-Fi"),
+        ("wired", w_inet, w_web, w_apps, "Wired"),
+    ):
+        web_ok = web is not None and web.status == "ok"
+        path_or_apps_bad = (inet is not None and inet.status in bad_states) or (
+            apps is not None and apps.status in bad_states
+        )
+        if not (
+            web_ok
+            and path_or_apps_bad
+            and tunnel_configured(monitor, link_name)
+            and tunnel_is_stale(monitor, link_name, now_utc)
+        ):
+            continue
+        if inet is not None:
+            inet.cause = "tunnel"
+        if apps is not None and apps.status in bad_states:
+            apps.cause = "tunnel"
+        if str(monitor.id) not in diagnoses:
+            diagnoses[str(monitor.id)] = {
+                "cause": "tunnel",
+                "title": f"{label} measurement tunnel is down",
+                "summary": (
+                    f"Public web on {label} still works, but the WireGuard measurement tunnel "
+                    "to the server has no recent handshake. Path and app checks on that link "
+                    "will fail until the tunnel is restored."
+                ),
+            }
+        tunnel_hit = True
+    return tunnel_hit
+
+
+def _blame_shared_fault(
+    monitor: Monitor, cells: _Cells, diagnoses: dict[str, dict[str, str]], bw_links: set[str]
+) -> bool:
+    """A fault both links share (cases 1a to 2): bandwidth, ISP or WAN, or the server. True when one was found."""
+    w_inet, f_inet, w_web, f_web, w_apps, f_apps = cells
+    rank = _RANK
+    bad_states = _BAD_STATES
+    both_inet_bad = (
+        w_inet is not None
+        and f_inet is not None
+        and w_inet.status in bad_states
+        and f_inet.status in bad_states
+    )
+    both_web_bad = (
+        w_web is not None
+        and f_web is not None
+        and w_web.status in bad_states
+        and f_web.status in bad_states
+    )
+    any_web_ok = (w_web is not None and w_web.status == "ok") or (
+        f_web is not None and f_web.status == "ok"
+    )
+    # Bad on both links now, or bad on one now and on the other within the last 15 minutes. Loss that
+    # comes and goes on both links is upstream, whichever link happens to pass at this instant.
+    both_apps_bad = (
+        w_apps is not None
+        and f_apps is not None
+        and (
+            (w_apps.status in bad_states and (f_apps.status in bad_states or f_apps.recently_bad))
+            or (f_apps.status in bad_states and w_apps.recently_bad)
+        )
+    )
+
+    # Case 1a: Bandwidth collapse across both links (or one link with both apps failing) -> shared ISP bandwidth issue
+    if ("wired" in bw_links and "wifi" in bw_links) or (bw_links and both_apps_bad):
+        diagnoses[str(monitor.id)] = {
+            "cause": "bandwidth",
+            "title": "Upstream ISP bandwidth collapse",
+            "summary": "Bandwidth Test throughput dropped below normal across the internet connection, starving real-time voice and video streams on both Wired and Wi-Fi.",
+        }
+        for cell in (w_inet, f_inet):
+            if cell is not None and rank["degraded"] > rank[cell.status]:
+                cell.status = "degraded"
+            if cell is not None:
+                cell.cause = "bandwidth"
+        for cell in (w_web, f_web, w_apps, f_apps):
+            if cell is not None and cell.status in bad_states:
+                cell.cause = "bandwidth"
+        return True
+
+    # Case 1b: All tests failing across both Wired and Wi-Fi (ISP/WAN + Web)
+    if both_inet_bad and both_web_bad:
+        diagnoses[str(monitor.id)] = {
+            "cause": "wan",
+            "title": "ISP / WAN or upstream outage",
+            "summary": "All checks across both Wired and Wi-Fi are failing simultaneously. This indicates an ISP outage, modem/router issue, or unreachable server rather than individual apps.",
+        }
+        for cell in (w_inet, f_inet, w_web, f_web, w_apps, f_apps):
+            if cell is not None and cell.status in bad_states:
+                cell.cause = "wan"
+        return True
+
+    # Case 1c: Both links have degraded/failing Apps (e.g., upstream upload starvation before next LibreSpeed run)
+    # Do NOT let single-link logic blame only Wi-Fi when Wired Apps are also degraded/failing!
+    if both_apps_bad:
+        diagnoses[str(monitor.id)] = {
+            "cause": "wan",
+            "title": "Upstream ISP or shared network degradation",
+            "summary": "Real-time application streams are experiencing packet loss or jitter across both Wired and Wi-Fi simultaneously, pointing to upstream ISP bandwidth or path congestion.",
+        }
+        for cell in (w_inet, f_inet):
+            if cell is not None and rank["degraded"] > rank[cell.status]:
+                cell.status = "degraded"
+                if cell.failing_tests == 0:
+                    cell.failing_tests = 1
+            if cell is not None and cell.status in bad_states:
+                cell.cause = "wan"
+        for cell in (w_web, f_web, w_apps, f_apps):
+            if cell is not None and cell.status in bad_states:
+                cell.cause = "wan"
+        return True
+
+    # Case 2: External Web is OK, but server-targeted checks (path or synthetic apps) fail on both links
+    if any_web_ok and (both_inet_bad or (both_apps_bad and not both_web_bad)):
+        if both_inet_bad or (
+            w_inet is not None
+            and f_inet is not None
+            and w_inet.status == "ok"
+            and f_inet.status == "ok"
+            and both_apps_bad
+        ):
+            diagnoses[str(monitor.id)] = {
+                "cause": "server",
+                "title": "Server or agent synthetic service issue",
+                "summary": "External web services are reachable, but checks to the HomeNetWatch server are failing on both links. Check the server receiver or agent tunnel.",
+            }
+            for cell in (w_inet, f_inet, w_apps, f_apps):
+                if cell is not None and cell.status in bad_states:
+                    cell.cause = "server"
+            return True
+    return False
+
+
+def _blame_single_link(monitor: Monitor, cells: _Cells, diagnoses: dict[str, dict[str, str]]) -> None:
+    """Case 3: one link is bad while the other is healthy, so the bad link is the cause."""
+    w_inet, f_inet, w_web, f_web, w_apps, f_apps = cells
+    rank = _RANK
+    bad_states = _BAD_STATES
+    # Case 3: Symmetric Single-Link Degradation (Wi-Fi bad while Wired OK, or Wired bad while Wi-Fi OK)
+    link_pairs = [
+        ("wifi", f_inet, f_web, f_apps, w_inet, w_web, w_apps, "Local Wi-Fi network degradation", "Wi-Fi", "Wired Ethernet"),
+        ("wired", w_inet, w_web, w_apps, f_inet, f_web, f_apps, "Local Wired Ethernet degradation", "Wired Ethernet", "Wi-Fi"),
+    ]
+    for cause_key, a_inet, a_web, a_apps, b_inet, b_web, b_apps, title, a_label, b_label in link_pairs:
+        link_degraded = False
+        worst_promoted = "degraded"
+        # Only attribute to a single link when the sibling link has no degraded/failing checks
+        if any(c is not None and c.status in bad_states for c in (b_inet, b_web, b_apps)):
+            continue
+        for a_cell, b_cell in ((a_web, b_web), (a_apps, b_apps)):
+            if (
+                a_cell is not None
+                and b_cell is not None
+                and a_cell.status in bad_states
+                and b_cell.status == "ok"
+            ):
+                a_cell.cause = cause_key
+                link_degraded = True
+                if a_cell.status == "fail" and a_web is not None and a_apps is not None and a_web.status == "fail" and a_apps.status == "fail":
+                    worst_promoted = "fail"
+        if (
+            a_inet is not None
+            and b_inet is not None
+            and a_inet.status in bad_states
+            and b_inet.status == "ok"
+        ):
+            a_inet.cause = cause_key
+            link_degraded = True
+
+        if link_degraded:
+            promoted = False
+            if a_inet is not None and rank[worst_promoted] > rank[a_inet.status]:
+                a_inet.status = worst_promoted
+                a_inet.cause = cause_key
+                a_inet.promoted = True
+                promoted = True
+                if a_inet.failing_tests == 0:
+                    a_inet.failing_tests = 1
+            elif a_inet is not None and a_inet.cause is None:
+                a_inet.cause = cause_key
+            if str(monitor.id) not in diagnoses:
+                diagnoses[str(monitor.id)] = {
+                    "cause": cause_key,
+                    "title": title,
+                    "summary": (
+                        # The link's own path to the server passes: do not call it packet loss or latency.
+                        f"Web or app checks on {a_label} are not passing while {b_label} is healthy. "
+                        f"The {a_label} path to the server itself is passing."
+                        if promoted
+                        else f"Checks on {a_label} experienced packet loss or elevated latency while {b_label} remained healthy."
+                    ),
+                }
+
+
 def _attribute_root_causes(
     monitors: list[Monitor],
     networks: list[Network],
@@ -255,8 +490,6 @@ def _attribute_root_causes(
     bandwidth_bad_links: Optional[dict[UUID, set[str]]] = None,
 ) -> dict[str, dict[str, str]]:
     """Correlate Wired vs Wi-Fi, ISP Path/Bandwidth vs External Web vs Synthetic Apps, and probe check-in."""
-    rank = {"ok": 0, "degraded": 1, "fail": 2, "unknown": -1}
-    bad_states = {"degraded", "fail"}
     net_by_slug = {(n.group_id, n.slug): n for n in networks}
     diagnoses: dict[str, dict[str, str]] = {}
 
@@ -269,211 +502,29 @@ def _attribute_root_causes(
         def _cell(net: Optional[Network], col: str) -> Optional[HealthCell]:
             return cell_map.get((monitor.id, net.id, col)) if net is not None else None
 
-        w_inet, f_inet = _cell(wired_net, "internet"), _cell(wifi_net, "internet")
-        w_web, f_web = _cell(wired_net, "web"), _cell(wifi_net, "web")
-        w_apps, f_apps = _cell(wired_net, "apps"), _cell(wifi_net, "apps")
+        cells = _Cells(
+            w_inet=_cell(wired_net, "internet"),
+            f_inet=_cell(wifi_net, "internet"),
+            w_web=_cell(wired_net, "web"),
+            f_web=_cell(wifi_net, "web"),
+            w_apps=_cell(wired_net, "apps"),
+            f_apps=_cell(wifi_net, "apps"),
+        )
         bw_links = (bandwidth_bad_links or {}).get(monitor.id, set())
 
         if is_offline:
-            diagnoses[str(monitor.id)] = {
-                "cause": "agent",
-                "title": "Remote probe offline",
-                "summary": "The remote agent has stopped checking in. Check power, local router, or the server tunnel.",
-            }
-            for cell in (w_inet, f_inet, w_web, f_web, w_apps, f_apps):
-                if cell is not None and cell.status in bad_states:
-                    cell.cause = "agent"
+            _blame_offline_agent(monitor, cells, diagnoses)
             continue
-
-        from app.services.link_correlation import tunnel_configured, tunnel_is_stale
-
-        # Measurement tunnel down: public web on that link still works, path/apps to the server do not.
-        tunnel_hit = False
-        for link_name, inet, web, apps, label in (
-            ("wireless", f_inet, f_web, f_apps, "Wi-Fi"),
-            ("wired", w_inet, w_web, w_apps, "Wired"),
-        ):
-            web_ok = web is not None and web.status == "ok"
-            path_or_apps_bad = (inet is not None and inet.status in bad_states) or (
-                apps is not None and apps.status in bad_states
-            )
-            if not (
-                web_ok
-                and path_or_apps_bad
-                and tunnel_configured(monitor, link_name)
-                and tunnel_is_stale(monitor, link_name, now_utc)
-            ):
-                continue
-            if inet is not None:
-                inet.cause = "tunnel"
-            if apps is not None and apps.status in bad_states:
-                apps.cause = "tunnel"
-            if str(monitor.id) not in diagnoses:
-                diagnoses[str(monitor.id)] = {
-                    "cause": "tunnel",
-                    "title": f"{label} measurement tunnel is down",
-                    "summary": (
-                        f"Public web on {label} still works, but the WireGuard measurement tunnel "
-                        "to the server has no recent handshake. Path and app checks on that link "
-                        "will fail until the tunnel is restored."
-                    ),
-                }
-            tunnel_hit = True
-        if tunnel_hit:
+        if _blame_tunnel(monitor, cells, diagnoses, now_utc):
             continue
-
-        both_inet_bad = (
-            w_inet is not None
-            and f_inet is not None
-            and w_inet.status in bad_states
-            and f_inet.status in bad_states
-        )
-        both_web_bad = (
-            w_web is not None
-            and f_web is not None
-            and w_web.status in bad_states
-            and f_web.status in bad_states
-        )
-        any_web_ok = (w_web is not None and w_web.status == "ok") or (
-            f_web is not None and f_web.status == "ok"
-        )
-        # Bad on both links now, or bad on one now and on the other within the last 15 minutes. Loss that
-        # comes and goes on both links is upstream, whichever link happens to pass at this instant.
-        both_apps_bad = (
-            w_apps is not None
-            and f_apps is not None
-            and (
-                (w_apps.status in bad_states and (f_apps.status in bad_states or f_apps.recently_bad))
-                or (f_apps.status in bad_states and w_apps.recently_bad)
-            )
-        )
-
-        # Case 1a: Bandwidth collapse across both links (or one link with both apps failing) -> shared ISP bandwidth issue
-        if ("wired" in bw_links and "wifi" in bw_links) or (bw_links and both_apps_bad):
-            diagnoses[str(monitor.id)] = {
-                "cause": "bandwidth",
-                "title": "Upstream ISP bandwidth collapse",
-                "summary": "Bandwidth Test throughput dropped below normal across the internet connection, starving real-time voice and video streams on both Wired and Wi-Fi.",
-            }
-            for cell in (w_inet, f_inet):
-                if cell is not None and rank["degraded"] > rank[cell.status]:
-                    cell.status = "degraded"
-                if cell is not None:
-                    cell.cause = "bandwidth"
-            for cell in (w_web, f_web, w_apps, f_apps):
-                if cell is not None and cell.status in bad_states:
-                    cell.cause = "bandwidth"
+        if _blame_shared_fault(monitor, cells, diagnoses, bw_links):
             continue
+        _blame_single_link(monitor, cells, diagnoses)
 
-        # Case 1b: All tests failing across both Wired and Wi-Fi (ISP/WAN + Web)
-        if both_inet_bad and both_web_bad:
-            diagnoses[str(monitor.id)] = {
-                "cause": "wan",
-                "title": "ISP / WAN or upstream outage",
-                "summary": "All checks across both Wired and Wi-Fi are failing simultaneously. This indicates an ISP outage, modem/router issue, or unreachable server rather than individual apps.",
-            }
-            for cell in (w_inet, f_inet, w_web, f_web, w_apps, f_apps):
-                if cell is not None and cell.status in bad_states:
-                    cell.cause = "wan"
-            continue
-
-        # Case 1c: Both links have degraded/failing Apps (e.g., upstream upload starvation before next LibreSpeed run)
-        # Do NOT let single-link logic blame only Wi-Fi when Wired Apps are also degraded/failing!
-        if both_apps_bad:
-            diagnoses[str(monitor.id)] = {
-                "cause": "wan",
-                "title": "Upstream ISP or shared network degradation",
-                "summary": "Real-time application streams are experiencing packet loss or jitter across both Wired and Wi-Fi simultaneously, pointing to upstream ISP bandwidth or path congestion.",
-            }
-            for cell in (w_inet, f_inet):
-                if cell is not None and rank["degraded"] > rank[cell.status]:
-                    cell.status = "degraded"
-                    if cell.failing_tests == 0:
-                        cell.failing_tests = 1
-                if cell is not None and cell.status in bad_states:
-                    cell.cause = "wan"
-            for cell in (w_web, f_web, w_apps, f_apps):
-                if cell is not None and cell.status in bad_states:
-                    cell.cause = "wan"
-            continue
-
-        # Case 2: External Web is OK, but server-targeted checks (path or synthetic apps) fail on both links
-        if any_web_ok and (both_inet_bad or (both_apps_bad and not both_web_bad)):
-            if both_inet_bad or (
-                w_inet is not None
-                and f_inet is not None
-                and w_inet.status == "ok"
-                and f_inet.status == "ok"
-                and both_apps_bad
-            ):
-                diagnoses[str(monitor.id)] = {
-                    "cause": "server",
-                    "title": "Server or agent synthetic service issue",
-                    "summary": "External web services are reachable, but checks to the HomeNetWatch server are failing on both links. Check the server receiver or agent tunnel.",
-                }
-                for cell in (w_inet, f_inet, w_apps, f_apps):
-                    if cell is not None and cell.status in bad_states:
-                        cell.cause = "server"
-                continue
-
-        # Case 3: Symmetric Single-Link Degradation (Wi-Fi bad while Wired OK, or Wired bad while Wi-Fi OK)
-        link_pairs = [
-            ("wifi", f_inet, f_web, f_apps, w_inet, w_web, w_apps, "Local Wi-Fi network degradation", "Wi-Fi", "Wired Ethernet"),
-            ("wired", w_inet, w_web, w_apps, f_inet, f_web, f_apps, "Local Wired Ethernet degradation", "Wired Ethernet", "Wi-Fi"),
-        ]
-        for cause_key, a_inet, a_web, a_apps, b_inet, b_web, b_apps, title, a_label, b_label in link_pairs:
-            link_degraded = False
-            worst_promoted = "degraded"
-            # Only attribute to a single link when the sibling link has no degraded/failing checks
-            if any(c is not None and c.status in bad_states for c in (b_inet, b_web, b_apps)):
-                continue
-            for a_cell, b_cell in ((a_web, b_web), (a_apps, b_apps)):
-                if (
-                    a_cell is not None
-                    and b_cell is not None
-                    and a_cell.status in bad_states
-                    and b_cell.status == "ok"
-                ):
-                    a_cell.cause = cause_key
-                    link_degraded = True
-                    if a_cell.status == "fail" and a_web is not None and a_apps is not None and a_web.status == "fail" and a_apps.status == "fail":
-                        worst_promoted = "fail"
-            if (
-                a_inet is not None
-                and b_inet is not None
-                and a_inet.status in bad_states
-                and b_inet.status == "ok"
-            ):
-                a_inet.cause = cause_key
-                link_degraded = True
-
-            if link_degraded:
-                promoted = False
-                if a_inet is not None and rank[worst_promoted] > rank[a_inet.status]:
-                    a_inet.status = worst_promoted
-                    a_inet.cause = cause_key
-                    a_inet.promoted = True
-                    promoted = True
-                    if a_inet.failing_tests == 0:
-                        a_inet.failing_tests = 1
-                elif a_inet is not None and a_inet.cause is None:
-                    a_inet.cause = cause_key
-                if str(monitor.id) not in diagnoses:
-                    diagnoses[str(monitor.id)] = {
-                        "cause": cause_key,
-                        "title": title,
-                        "summary": (
-                            # The link's own path to the server passes: do not call it packet loss or latency.
-                            f"Web or app checks on {a_label} are not passing while {b_label} is healthy. "
-                            f"The {a_label} path to the server itself is passing."
-                            if promoted
-                            else f"Checks on {a_label} experienced packet loss or elevated latency while {b_label} remained healthy."
-                        ),
-                    }
 
         # Case 4: Remaining bad service cells where ISP path is OK on that link -> service fault
-        for cell in (w_web, f_web, w_apps, f_apps):
-            if cell is not None and cell.status in bad_states and cell.cause is None:
+        for cell in (cells.w_web, cells.f_web, cells.w_apps, cells.f_apps):
+            if cell is not None and cell.status in _BAD_STATES and cell.cause is None:
                 cell.cause = "service"
 
     return diagnoses

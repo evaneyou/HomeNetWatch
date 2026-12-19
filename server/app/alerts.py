@@ -186,21 +186,8 @@ def _link_has_app_failures(db: Session, monitor_id, link: str, now: datetime) ->
     return failing >= 2
 
 
-def network_conditions(
-    db: Session,
-    now: datetime,
-    offline_ids: set,
-    suppressed_links: Optional[set[tuple[object, str]]] = None,
-) -> list[Condition]:
-    """Evaluate network conditions with a strict top-down root-cause hierarchy:
-    1. Both links down -> single `net-down:{monitor_id}:wan`
-    2. Bandwidth collapse across WAN (both links, or one link + sibling path/apps failing) -> `net-bandwidth:{monitor_id}:wan`
-    3. Both links path-degraded -> single `net-degraded:{monitor_id}:wan`
-    4. Single-link fault -> highest of `net-down`, `net-bandwidth`, `net-degraded`, `net-services` on that link.
-    """
-    from app.services.link_correlation import access_ok_recent, tunnel_is_stale
-
-    out: list[Condition] = []
+def _enabled_tests_by_link(db: Session, offline_ids: set) -> tuple[dict, dict, dict, dict, dict, dict]:
+    """The enabled tests of each reporting agent, grouped by (monitor id, link kind, monitor name)."""
     rows = db.execute(
         select(Test, Network, Monitor)
         .join(Network, Test.network_id == Network.id)
@@ -235,188 +222,192 @@ def network_conditions(
             speed[slot] = test
         elif test.slug.startswith("http-"):
             web.setdefault(slot, []).append(test)
+    return path, traces, web, speed, monitors, monitor_kinds
 
-    for monitor_id, monitor in monitors.items():
-        name = monitor.name
-        link_states: dict[str, dict] = {}
-        facts: dict[str, fault_locator.LinkFacts] = {}
-        for kind in sorted(monitor_kinds.get(monitor_id, set())):
-            link = "wireless" if kind == "wifi" else "wired"
-            tests = path.get((monitor_id, kind, name), {})
-            bw = bandwidth_state(db, speed.get((monitor_id, kind, name)), kind)
-            # If the tunnel is stale but recent public web samples still succeed, path/speed over tunnel is not a net fault.
-            if tunnel_is_stale(monitor, link, now) and access_ok_recent(db, monitor_id, link, now):
-                if suppressed_links is not None:
-                    suppressed_links.add((monitor_id, link))
-                continue
-            down_tests = [test for test in tests.values() if test.stable_status == ResultStatus.fail]
-            is_down = bool(tests and len(down_tests) == len(tests) and not access_ok_recent(db, monitor_id, link, now))
-            down_since = min((test.state_since for test in down_tests if test.state_since), default=None) if is_down else None
 
-            degraded_tests = [test for test in tests.values() if test.stable_status == ResultStatus.degraded]
-            is_degraded = bool(degraded_tests and not down_tests)
-            deg_since = min((test.state_since for test in degraded_tests if test.state_since), default=None) if is_degraded else None
-            services = web.get((monitor_id, kind, name), [])
-            failing_services = [test for test in services if test.stable_status == ResultStatus.fail]
-            is_services_bad = len(services) >= 3 and len(failing_services) * 100 >= len(services) * 40
+def _link_states(
+    db: Session,
+    now: datetime,
+    monitor: Monitor,
+    kinds: set[str],
+    tests_by_link: tuple[dict, dict, dict, dict, dict, dict],
+    suppressed_links: Optional[set[tuple[object, str]]],
+) -> tuple[dict[str, dict], dict[str, fault_locator.LinkFacts]]:
+    """What each of one agent's links is doing now: down, slow, degraded or losing web services."""
+    from app.services.link_correlation import access_ok_recent, tunnel_is_stale
 
-            link_states[kind] = {
-                "link": link,
-                "down": is_down,
-                "down_since": down_since,
-                "bw": bw,
-                "bw_bad": bool(bw and bw.bad),
-                "degraded": is_degraded,
-                "deg_since": deg_since,
-                "degraded_tests": degraded_tests,
-                "services_bad": is_services_bad,
-                "services_failing": len(failing_services),
-                "services_total": len(services),
-            }
-            facts[kind] = fault_locator.LinkFacts(
-                kind=kind,
-                tests=degraded_tests or list(tests.values()),
-                web=services,
-                down=is_down,
-                degraded=is_degraded,
-                since=deg_since,
-                trace=traces.get((monitor_id, kind, name)),
-            )
-
-        wired_st = link_states.get("wired")
-        wifi_st = link_states.get("wifi")
-
-        # Level 2a: Both links down -> single WAN outage alert
-        if wired_st and wifi_st and wired_st["down"] and wifi_st["down"]:
-            since = min((s for s in (wired_st["down_since"], wifi_st["down_since"]) if s is not None), default=None)
-            out.append(
-                Condition(
-                    key=f"net-down:{monitor_id}:wan",
-                    category="network",
-                    severity="critical",
-                    title=f"Internet outage on both Wired and Wi-Fi ({name})",
-                    detail=f"{name} cannot reach the internet over either Wired or Wi-Fi." + (f" Since {_utc(since)}." if since else ""),
-                    debounce_s=60,
-                )
-            )
+    path, traces, web, speed, _monitors, _kinds = tests_by_link
+    monitor_id = monitor.id
+    name = monitor.name
+    link_states: dict[str, dict] = {}
+    facts: dict[str, fault_locator.LinkFacts] = {}
+    for kind in sorted(kinds):
+        link = "wireless" if kind == "wifi" else "wired"
+        tests = path.get((monitor_id, kind, name), {})
+        bw = bandwidth_state(db, speed.get((monitor_id, kind, name)), kind)
+        # If the tunnel is stale but recent public web samples still succeed, path/speed over tunnel is not a net fault.
+        if tunnel_is_stale(monitor, link, now) and access_ok_recent(db, monitor_id, link, now):
             if suppressed_links is not None:
-                suppressed_links.add((monitor_id, "wired"))
-                suppressed_links.add((monitor_id, "wireless"))
+                suppressed_links.add((monitor_id, link))
             continue
+        down_tests = [test for test in tests.values() if test.stable_status == ResultStatus.fail]
+        is_down = bool(tests and len(down_tests) == len(tests) and not access_ok_recent(db, monitor_id, link, now))
+        down_since = min((test.state_since for test in down_tests if test.state_since), default=None) if is_down else None
 
-        # Level 2b: Bandwidth collapse across WAN (both links bad, or one link bandwidth bad while sibling also has path/app issues)
-        wired_bw_bad = bool(wired_st and wired_st["bw_bad"])
-        wifi_bw_bad = bool(wifi_st and wifi_st["bw_bad"])
-        wan_bw_collapse = False
-        if wired_bw_bad and wifi_bw_bad:
-            wan_bw_collapse = True
-        elif wired_bw_bad and wifi_st and (wifi_st["degraded"] or _link_has_app_failures(db, monitor_id, "wireless", now)):
-            wan_bw_collapse = True
-        elif wifi_bw_bad and wired_st and (wired_st["degraded"] or _link_has_app_failures(db, monitor_id, "wired", now)):
-            wan_bw_collapse = True
+        degraded_tests = [test for test in tests.values() if test.stable_status == ResultStatus.degraded]
+        is_degraded = bool(degraded_tests and not down_tests)
+        deg_since = min((test.state_since for test in degraded_tests if test.state_since), default=None) if is_degraded else None
+        services = web.get((monitor_id, kind, name), [])
+        failing_services = [test for test in services if test.stable_status == ResultStatus.fail]
+        is_services_bad = len(services) >= 3 and len(failing_services) * 100 >= len(services) * 40
 
-        if wan_bw_collapse:
-            bw_items = [st["bw"] for st in (wired_st, wifi_st) if st and st["bw"] and st["bw"].bad]
-            since = min((b.since for b in bw_items if b.since is not None), default=None)
-            primary_reason = next((b.reason for b in bw_items if b.reason), "Throughput dropped below the configured threshold.")
-            bits = ", ".join(b.summary_bit for b in bw_items)
-            detail = f"{primary_reason}" + (f" ({bits})." if bits else "") + (f" Since {_utc(since)}." if since else "")
-            out.append(
-                Condition(
-                    key=f"net-bandwidth:{monitor_id}:wan",
-                    category="network",
-                    severity="warning",
-                    title=f"ISP bandwidth drop on {name}",
-                    detail=detail,
-                    debounce_s=300,
-                )
-            )
-            if suppressed_links is not None:
-                suppressed_links.add((monitor_id, "wired"))
-                suppressed_links.add((monitor_id, "wireless"))
-            continue
+        link_states[kind] = {
+            "link": link,
+            "down": is_down,
+            "down_since": down_since,
+            "bw": bw,
+            "bw_bad": bool(bw and bw.bad),
+            "degraded": is_degraded,
+            "deg_since": deg_since,
+            "degraded_tests": degraded_tests,
+            "services_bad": is_services_bad,
+            "services_failing": len(failing_services),
+            "services_total": len(services),
+        }
+        facts[kind] = fault_locator.LinkFacts(
+            kind=kind,
+            tests=degraded_tests or list(tests.values()),
+            web=services,
+            down=is_down,
+            degraded=is_degraded,
+            since=deg_since,
+            trace=traces.get((monitor_id, kind, name)),
+        )
+    return link_states, facts
 
-        # Level 2c: Both links path-degraded -> single WAN degraded alert
-        if wired_st and wifi_st and wired_st["degraded"] and wifi_st["degraded"] and not wired_st["down"] and not wifi_st["down"]:
-            verdict = fault_locator.locate(db, monitor, facts, ["wired", "wifi"], now, enrich=TRACE_ENRICH)
-            out.append(
-                Condition(
-                    key=f"net-degraded:{monitor_id}:wan",
-                    category="network",
-                    severity="warning",
-                    title=verdict.title,
-                    detail=verdict.detail,
-                    debounce_s=300,
-                )
-            )
-            if suppressed_links is not None:
-                suppressed_links.add((monitor_id, "wired"))
-                suppressed_links.add((monitor_id, "wireless"))
-            continue
 
-        # Level 3: Single-link faults (only the highest fault per link fires)
-        for kind, st in link_states.items():
-            link = st["link"]
-            if st["down"]:
-                since = st["down_since"]
-                out.append(
-                    Condition(
-                        key=f"net-down:{monitor_id}:{kind}",
-                        category="network",
-                        severity="critical",
-                        title=f"Internet outage on the {_link_label(kind)} link",
-                        detail=f"{name} cannot reach the internet over this link." + (f" Since {_utc(since)}." if since else ""),
-                        debounce_s=60,
-                    )
-                )
-                if suppressed_links is not None:
-                    suppressed_links.add((monitor_id, link))
-                continue
-            if st["bw_bad"] and st["bw"] is not None:
-                bw = st["bw"]
-                reason = bw.reason or f"Throughput on the {_link_label(kind)} link dropped below normal."
-                out.append(
-                    Condition(
-                        key=f"net-bandwidth:{monitor_id}:{kind}",
-                        category="network",
-                        severity="warning",
-                        title=f"Bandwidth drop on the {_link_label(kind)} link ({name})",
-                        detail=f"{reason}" + (f" Since {_utc(bw.since)}." if bw.since else ""),
-                        debounce_s=300,
-                    )
-                )
-                if suppressed_links is not None:
-                    suppressed_links.add((monitor_id, link))
-                continue
-            if st["degraded"]:
-                verdict = fault_locator.locate(db, monitor, facts, [kind], now, enrich=TRACE_ENRICH)
-                out.append(
-                    Condition(
-                        key=f"net-degraded:{monitor_id}:{kind}",
-                        category="network",
-                        severity="warning",
-                        title=verdict.title,
-                        detail=verdict.detail,
-                        debounce_s=300,
-                    )
-                )
-                if suppressed_links is not None:
-                    suppressed_links.add((monitor_id, link))
-                continue
-            if st["services_bad"]:
-                out.append(
-                    Condition(
-                        key=f"net-services:{monitor_id}:{kind}",
-                        category="network",
-                        severity="warning",
-                        title=f"Many internet services unreachable on the {_link_label(kind)} link",
-                        detail=f"{st['services_failing']} of {st['services_total']} web services are failing from {name}, while the path to the server is up.",
-                        debounce_s=120,
-                    )
-                )
-                if suppressed_links is not None:
-                    suppressed_links.add((monitor_id, link))
+def _wan_condition(
+    db: Session,
+    now: datetime,
+    monitor: Monitor,
+    link_states: dict[str, dict],
+    facts: dict[str, fault_locator.LinkFacts],
+) -> Optional[Condition]:
+    """One alert for the whole internet connection, when both links share the fault (levels 2a to 2c)."""
+    monitor_id = monitor.id
+    name = monitor.name
+    wired_st = link_states.get("wired")
+    wifi_st = link_states.get("wifi")
 
+    # Level 2a: Both links down -> single WAN outage alert
+    if wired_st and wifi_st and wired_st["down"] and wifi_st["down"]:
+        since = min((s for s in (wired_st["down_since"], wifi_st["down_since"]) if s is not None), default=None)
+        return Condition(
+            key=f"net-down:{monitor_id}:wan",
+            category="network",
+            severity="critical",
+            title=f"Internet outage on both Wired and Wi-Fi ({name})",
+            detail=f"{name} cannot reach the internet over either Wired or Wi-Fi." + (f" Since {_utc(since)}." if since else ""),
+            debounce_s=60,
+        )
+
+    # Level 2b: Bandwidth collapse across WAN (both links bad, or one link bandwidth bad while sibling also has path/app issues)
+    wired_bw_bad = bool(wired_st and wired_st["bw_bad"])
+    wifi_bw_bad = bool(wifi_st and wifi_st["bw_bad"])
+    wan_bw_collapse = False
+    if wired_bw_bad and wifi_bw_bad:
+        wan_bw_collapse = True
+    elif wired_bw_bad and wifi_st and (wifi_st["degraded"] or _link_has_app_failures(db, monitor_id, "wireless", now)):
+        wan_bw_collapse = True
+    elif wifi_bw_bad and wired_st and (wired_st["degraded"] or _link_has_app_failures(db, monitor_id, "wired", now)):
+        wan_bw_collapse = True
+
+    if wan_bw_collapse:
+        bw_items = [st["bw"] for st in (wired_st, wifi_st) if st and st["bw"] and st["bw"].bad]
+        since = min((b.since for b in bw_items if b.since is not None), default=None)
+        primary_reason = next((b.reason for b in bw_items if b.reason), "Throughput dropped below the configured threshold.")
+        bits = ", ".join(b.summary_bit for b in bw_items)
+        detail = f"{primary_reason}" + (f" ({bits})." if bits else "") + (f" Since {_utc(since)}." if since else "")
+        return Condition(
+            key=f"net-bandwidth:{monitor_id}:wan",
+            category="network",
+            severity="warning",
+            title=f"ISP bandwidth drop on {name}",
+            detail=detail,
+            debounce_s=300,
+        )
+
+    # Level 2c: Both links path-degraded -> single WAN degraded alert
+    if wired_st and wifi_st and wired_st["degraded"] and wifi_st["degraded"] and not wired_st["down"] and not wifi_st["down"]:
+        verdict = fault_locator.locate(db, monitor, facts, ["wired", "wifi"], now, enrich=TRACE_ENRICH)
+        return Condition(
+            key=f"net-degraded:{monitor_id}:wan",
+            category="network",
+            severity="warning",
+            title=verdict.title,
+            detail=verdict.detail,
+            debounce_s=300,
+        )
+    return None
+
+
+def _single_link_condition(
+    db: Session,
+    now: datetime,
+    monitor: Monitor,
+    kind: str,
+    st: dict,
+    facts: dict[str, fault_locator.LinkFacts],
+) -> Optional[Condition]:
+    """The highest fault on one link (level 3): down, then bandwidth, then degraded, then web services."""
+    monitor_id = monitor.id
+    name = monitor.name
+    if st["down"]:
+        since = st["down_since"]
+        return Condition(
+            key=f"net-down:{monitor_id}:{kind}",
+            category="network",
+            severity="critical",
+            title=f"Internet outage on the {_link_label(kind)} link",
+            detail=f"{name} cannot reach the internet over this link." + (f" Since {_utc(since)}." if since else ""),
+            debounce_s=60,
+        )
+    if st["bw_bad"] and st["bw"] is not None:
+        bw = st["bw"]
+        reason = bw.reason or f"Throughput on the {_link_label(kind)} link dropped below normal."
+        return Condition(
+            key=f"net-bandwidth:{monitor_id}:{kind}",
+            category="network",
+            severity="warning",
+            title=f"Bandwidth drop on the {_link_label(kind)} link ({name})",
+            detail=f"{reason}" + (f" Since {_utc(bw.since)}." if bw.since else ""),
+            debounce_s=300,
+        )
+    if st["degraded"]:
+        verdict = fault_locator.locate(db, monitor, facts, [kind], now, enrich=TRACE_ENRICH)
+        return Condition(
+            key=f"net-degraded:{monitor_id}:{kind}",
+            category="network",
+            severity="warning",
+            title=verdict.title,
+            detail=verdict.detail,
+            debounce_s=300,
+        )
+    if st["services_bad"]:
+        return Condition(
+            key=f"net-services:{monitor_id}:{kind}",
+            category="network",
+            severity="warning",
+            title=f"Many internet services unreachable on the {_link_label(kind)} link",
+            detail=f"{st['services_failing']} of {st['services_total']} web services are failing from {name}, while the path to the server is up.",
+            debounce_s=120,
+        )
+    return None
+
+
+def _airwave_conditions(db: Session, offline_ids: set) -> list[Condition]:
+    """Open Wi-Fi security issues found by the airwave monitor, one alert each."""
+    out: list[Condition] = []
     airwave_issues = db.execute(
         select(Issue, Monitor)
         .join(Monitor, Issue.monitor_id == Monitor.id)
@@ -439,6 +430,48 @@ def network_conditions(
                 debounce_s=60,
             )
         )
+    return out
+
+
+def network_conditions(
+    db: Session,
+    now: datetime,
+    offline_ids: set,
+    suppressed_links: Optional[set[tuple[object, str]]] = None,
+) -> list[Condition]:
+    """Evaluate network conditions with a strict top-down root-cause hierarchy:
+    1. Both links down -> single `net-down:{monitor_id}:wan`
+    2. Bandwidth collapse across WAN (both links, or one link + sibling path/apps failing) -> `net-bandwidth:{monitor_id}:wan`
+    3. Both links path-degraded -> single `net-degraded:{monitor_id}:wan`
+    4. Single-link fault -> highest of `net-down`, `net-bandwidth`, `net-degraded`, `net-services` on that link.
+    """
+    out: list[Condition] = []
+    tests_by_link = _enabled_tests_by_link(db, offline_ids)
+    monitors, monitor_kinds = tests_by_link[4], tests_by_link[5]
+
+    for monitor_id, monitor in monitors.items():
+        link_states, facts = _link_states(
+            db, now, monitor, monitor_kinds.get(monitor_id, set()), tests_by_link, suppressed_links
+        )
+
+        wan = _wan_condition(db, now, monitor, link_states, facts)
+        if wan is not None:
+            out.append(wan)
+            if suppressed_links is not None:
+                suppressed_links.add((monitor_id, "wired"))
+                suppressed_links.add((monitor_id, "wireless"))
+            continue
+
+        # Level 3: Single-link faults (only the highest fault per link fires)
+        for kind, st in link_states.items():
+            condition = _single_link_condition(db, now, monitor, kind, st, facts)
+            if condition is None:
+                continue
+            out.append(condition)
+            if suppressed_links is not None:
+                suppressed_links.add((monitor_id, st["link"]))
+
+    out.extend(_airwave_conditions(db, offline_ids))
     return out
 
 

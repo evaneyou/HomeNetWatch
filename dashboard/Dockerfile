@@ -15,5 +15,7 @@ WORKDIR /app
 COPY serve/package.json serve/package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/dist ./dist
+# Fingerprinted files under assets/ never change, so browsers keep them for a year; pages are re-checked.
+COPY serve/serve.json ./serve.json
 EXPOSE 3847
-CMD ["node_modules/.bin/serve", "-s", "dist", "-l", "3847"]
+CMD ["node_modules/.bin/serve", "-s", "dist", "-l", "3847", "--config", "/app/serve.json"]

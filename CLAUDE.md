@@ -8,7 +8,7 @@ Home network monitoring. Raspberry Pi and Android TV remote agents push test res
 - Stack: FastAPI, Postgres, React + Vite + TypeScript, TanStack Query, Recharts. No Grafana.
 - Prefer thin APIs. Charts use Recharts only.
 - Auth is cookie based with CSRF. Roles are enforced **server-side**; never rely on the UI to hide or block something.
-- Out of scope unless asked: staged test runner, webhooks, full enrollment ETag matrix, Playwright journeys, Grafana.
+- Out of scope unless asked: staged test runner, webhooks, full enrollment ETag matrix, long Playwright journeys, Grafana. A handful of browser tests of the main screens live in `e2e/` (owner asked, 2026-12-19); keep that set small.
 
 ## Layout
 
@@ -19,6 +19,7 @@ Home network monitoring. Raspberry Pi and Android TV remote agents push test res
 - `site/`: the static landing page served at `/welcome/` and on `www.homenetwatch.com` (description, docs links, bio, one-click guest demo via `enter.html`). Plain HTML, CSS and JS; no build.
 - `deploy/`, `docker-compose.yml`, `docker-compose.prod.yml`, `wireguard/`, `librespeed/`: stack and production deployment (Caddy, RTNP receiver image, UDP 8998 allowlist units). Server-only sites and services go in the git-ignored `deploy/local/*.caddy` and `docker-compose.local.yml`, never in tracked files
 - `docs/deploy.md` (any server) and `docs/deploy-oracle.md` (Oracle Cloud Always Free): production deployment guides
+- `e2e/`: Playwright browser tests of sign-in, Home, Path View, the guest view and every page, against the demo seed (see `e2e/README.md`)
 - `scripts/`: deploy, backup, local-up, test-server, bump-version, build-rtnp, rtnp-allowlist, update-geoip
 
 ## Commands
@@ -42,9 +43,13 @@ npm ci
 npm run dev                                  # http://127.0.0.1:3847
 npm run lint                                 # ESLint, mistakes only (CI runs this)
 npm run build                                # type-check + production build (CI runs this)
+
+cd e2e
+npm ci && npx playwright install chromium    # once
+npm test                                     # browser tests (needs the demo seed and a dashboard build)
 ```
 
-CI (`.github/workflows/ci.yml`) runs server tests, the dashboard build and `docker compose config`; `.github/workflows/android.yml` runs the Android unit tests and builds the APK (`cd android && ./gradlew testDebugUnitTest assembleDebug`). Run the same checks before pushing.
+CI (`.github/workflows/ci.yml`) runs server tests, the dashboard build, the browser tests in `e2e/` and `docker compose config`; `.github/workflows/android.yml` runs the Android unit tests and builds the APK (`cd android && ./gradlew testDebugUnitTest assembleDebug`). Run the same checks before pushing.
 
 ## Conventions
 

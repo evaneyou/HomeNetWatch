@@ -69,6 +69,63 @@ jobs:
       - name: Type-check and build
         run: npm run build
 
+  e2e:
+    name: Browser tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: hns
+          POSTGRES_PASSWORD: hns-dev-password
+          POSTGRES_DB: hns
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U hns -d hns"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: server/uv.lock
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            dashboard/package-lock.json
+            e2e/package-lock.json
+      - name: Server with the demo seed
+        working-directory: server
+        run: |
+          uv sync --extra dev --locked
+          uv run alembic upgrade head
+          uv run python -m app.seed
+      - name: Dashboard build
+        working-directory: dashboard
+        run: |
+          npm ci
+          npm run build
+      - name: Install Playwright and Chromium
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Run browser tests
+        working-directory: e2e
+        run: npm test
+      - name: Keep the report when a test fails
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: e2e/playwright-report
+          retention-days: 7
+
   compose:
     name: Compose config
     runs-on: ubuntu-latest

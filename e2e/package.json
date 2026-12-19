@@ -1,0 +1,16 @@
+{
+  "name": "hns-e2e",
+  "private": true,
+  "description": "Browser tests of the main HomeNetWatch screens",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
+  }
+}

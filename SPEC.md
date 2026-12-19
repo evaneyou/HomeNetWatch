@@ -116,7 +116,7 @@ Loading / empty states required. Dark theme. Viewer role hides write controls an
 
 ## Out of scope
 
-A staged test runner, an offline spool for test results (only Airwaves uploads are spooled), Grafana, webhooks, the full enrollment ETag test matrix, Playwright journeys, and inbound Telegram commands.
+A staged test runner, an offline spool for test results (only Airwaves uploads are spooled), Grafana, webhooks, the full enrollment ETag test matrix, long Playwright journeys (a few browser smoke tests live in `e2e/`), and inbound Telegram commands.
 
 ## Design principles
 

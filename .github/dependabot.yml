@@ -30,6 +30,14 @@ updates:
         update-types: ["minor", "patch"]
 
   - package-ecosystem: npm
+    directory: /e2e
+    schedule:
+      interval: monthly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: npm
     directory: /dashboard/serve
     schedule:
       interval: monthly

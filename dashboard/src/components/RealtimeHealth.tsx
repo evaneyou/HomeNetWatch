@@ -27,6 +27,8 @@ type TrafficType = {
   limits?: Limits;
   latest: { rtt_ms: number | null; jitter_ms: number | null; loss_pct: number | null; verdict: string | null };
   points: Point[];
+  /** On a range drawn from averages: the real measurements that crossed a limit. */
+  peaks?: Point[];
 };
 
 const DEFAULT_LIMITS: Limits = { max_rtt_ms: 300, max_jitter_ms: 30, max_loss_pct: 1 };
@@ -67,7 +69,8 @@ export default function RealtimeHealth({
         types: TrafficType[];
         diagnosis?: Diagnosis | null;
       }>,
-    refetchInterval: 15000,
+    // A day or more is drawn from averages, so a new report every few seconds does not change it.
+    refetchInterval: range === "24h" || range === "7d" || range === "30d" ? 60000 : 15000,
   });
   const types = healthQ.data?.types ?? [];
   const diagnosis = healthQ.data?.diagnosis ?? null;
@@ -164,13 +167,15 @@ function ChartBody({
 }) {
   const data = useMemo(
     () =>
-      (item?.points ?? []).map((point) => ({
-        t: point.t,
-        ts: new Date(point.t).getTime(),
-        rtt: point.rtt_ms,
-        jitter: point.jitter_ms,
-        loss: point.loss_pct,
-      })),
+      [...(item?.points ?? []), ...(item?.peaks ?? [])]
+        .map((point) => ({
+          t: point.t,
+          ts: new Date(point.t).getTime(),
+          rtt: point.rtt_ms,
+          jitter: point.jitter_ms,
+          loss: point.loss_pct,
+        }))
+        .sort((left, right) => left.ts - right.ts),
     [item],
   );
   const span = chartWindow(range);

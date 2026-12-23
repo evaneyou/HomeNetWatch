@@ -8,7 +8,7 @@ from typing import Annotated, Any, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import DateTime, and_, case, func, literal, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.common import _resolve_monitor_identity, require_agent_links
@@ -405,17 +405,40 @@ def _diagnose_bandwidth(
     return None
 
 
+def _failed_samples(db: Session, runs: list[SyntheticRun], link: str, since: datetime) -> list[Any]:
+    """The raw reports on one link that failed, and only the columns a diagnosis needs."""
+    return list(
+        db.execute(
+            select(
+                SyntheticSample.run_id,
+                SyntheticSample.recorded_at,
+                SyntheticSample.rtt_ms,
+                SyntheticSample.jitter_ms,
+                SyntheticSample.loss_pct,
+            ).where(*_raw_window(runs, link, since), SyntheticSample.verdict == "fail")
+        ).all()
+    )
+
+
+def _raw_window(runs: list[SyntheticRun], link: str, since: datetime) -> tuple[Any, ...]:
+    return (
+        SyntheticSample.run_id.in_([run.id for run in runs]),
+        SyntheticSample.link == link,
+        SyntheticSample.recorded_at >= since,
+        ~SyntheticSample.sample_key.startswith("hour:"),
+        ~SyntheticSample.sample_key.startswith("day:"),
+    )
+
+
 def _diagnose_health(
     db: Session,
     monitor_id: uuid.UUID,
     link: str,
     all_runs: list[SyntheticRun],
-    link_samples: list[SyntheticSample],
     since: datetime,
 ) -> Optional[dict[str, str]]:
     """Diagnose whether failures in this window are link-specific (wifi/wired), server/agent, or upstream WAN."""
-    raw_link = [row for row in link_samples if not row.sample_key.startswith(("hour:", "day:"))]
-    failed_samples = [row for row in raw_link if row.verdict == "fail"]
+    failed_samples = _failed_samples(db, [run for run in all_runs if link in (run.links or [])], link, since)
     if not failed_samples:
         return None
     latest_fail_at = max(row.recorded_at for row in failed_samples)
@@ -423,21 +446,12 @@ def _diagnose_health(
     sibling_runs = [run for run in all_runs if sibling_link in (run.links or [])]
     if not sibling_runs:
         return _diagnose_bandwidth(db, monitor_id, link, latest_fail_at, both_links_failing=False)
-    sibling_samples = list(
-        db.scalars(
-            select(SyntheticSample).where(
-                SyntheticSample.run_id.in_([run.id for run in sibling_runs]),
-                SyntheticSample.link == sibling_link,
-                SyntheticSample.recorded_at >= since,
-                ~SyntheticSample.sample_key.startswith("hour:"),
-                ~SyntheticSample.sample_key.startswith("day:"),
-            )
-        ).all()
-    )
-    if not sibling_samples:
+    sib_failed = _failed_samples(db, sibling_runs, sibling_link, since)
+    if not sib_failed and (
+        db.scalar(select(SyntheticSample.id).where(*_raw_window(sibling_runs, sibling_link, since)).limit(1)) is None
+    ):
         return _diagnose_bandwidth(db, monitor_id, link, latest_fail_at, both_links_failing=False)
 
-    sib_failed = [row for row in sibling_samples if row.verdict == "fail"]
     my_fails = len(failed_samples)
     sib_fails = len(sib_failed)
 
@@ -562,6 +576,138 @@ def _diagnose_health(
     return None
 
 
+# A longer range is drawn from averages, at most about 720 for each check. Every report is one row per 10 seconds,
+# so a month of raw rows was over 700,000 points for the browser to download and draw.
+_BUCKETS = {"24h": timedelta(minutes=2), "7d": timedelta(minutes=15), "30d": timedelta(hours=1)}
+_EPOCH = datetime(2000, 1, 1, tzinfo=timezone.utc)
+
+
+def _point(row: Any) -> dict[str, Any]:
+    return {
+        "t": row.recorded_at,
+        "rtt_ms": row.rtt_ms,
+        "jitter_ms": row.jitter_ms,
+        "loss_pct": row.loss_pct,
+        "verdict": row.verdict,
+    }
+
+
+def _raw_points(db: Session, run_ids: list[uuid.UUID], link: str, since: datetime) -> list[dict[str, Any]]:
+    rows = db.execute(
+        select(
+            SyntheticSample.recorded_at,
+            SyntheticSample.rtt_ms,
+            SyntheticSample.jitter_ms,
+            SyntheticSample.loss_pct,
+            SyntheticSample.verdict,
+        )
+        .where(
+            SyntheticSample.run_id.in_(run_ids), SyntheticSample.link == link, SyntheticSample.recorded_at >= since
+        )
+        .order_by(SyntheticSample.recorded_at)
+    ).all()
+    return [_point(row) for row in rows]
+
+
+def _bucket_points(
+    db: Session, run_ids: list[uuid.UUID], link: str, since: datetime, width: timedelta
+) -> list[dict[str, Any]]:
+    """One averaged point per bucket, carrying the worst verdict in it so a short failure is never hidden."""
+    bucket = func.date_bin(width, SyntheticSample.recorded_at, literal(_EPOCH, DateTime(timezone=True)))
+    severity = case(
+        (SyntheticSample.verdict == "fail", 3),
+        (SyntheticSample.verdict == SOFTWARE, 2),
+        (SyntheticSample.verdict == "pass", 1),
+        else_=0,
+    )
+    rows = db.execute(
+        select(
+            bucket.label("recorded_at"),
+            func.avg(SyntheticSample.rtt_ms).label("rtt_ms"),
+            func.avg(SyntheticSample.jitter_ms).label("jitter_ms"),
+            func.avg(SyntheticSample.loss_pct).label("loss_pct"),
+            case(
+                (func.max(severity) == 3, "fail"),
+                (func.max(severity) == 2, SOFTWARE),
+                (func.max(severity) == 1, "pass"),
+            ).label("verdict"),
+        )
+        .where(
+            SyntheticSample.run_id.in_(run_ids), SyntheticSample.link == link, SyntheticSample.recorded_at >= since
+        )
+        .group_by(bucket)
+        .order_by(bucket)
+    ).all()
+    return [_point(row) for row in rows]
+
+
+def _peak_points(
+    db: Session,
+    run_ids: list[uuid.UUID],
+    link: str,
+    since: datetime,
+    width: timedelta,
+    limits: dict[str, float],
+) -> list[dict[str, Any]]:
+    """The real reports that crossed a limit: the worst for each metric in each bucket. Averages flatten these."""
+    bucket = func.date_bin(width, SyntheticSample.recorded_at, literal(_EPOCH, DateTime(timezone=True)))
+    columns = {
+        "max_rtt_ms": SyntheticSample.rtt_ms,
+        "max_jitter_ms": SyntheticSample.jitter_ms,
+        "max_loss_pct": SyntheticSample.loss_pct,
+    }
+    ranked = (
+        select(
+            SyntheticSample.recorded_at,
+            SyntheticSample.rtt_ms,
+            SyntheticSample.jitter_ms,
+            SyntheticSample.loss_pct,
+            SyntheticSample.verdict,
+            *(
+                func.row_number()
+                .over(partition_by=bucket, order_by=(column.desc().nulls_last(), SyntheticSample.recorded_at))
+                .label(f"rank_{name}")
+                for name, column in columns.items()
+            ),
+        )
+        .where(
+            SyntheticSample.run_id.in_(run_ids),
+            SyntheticSample.link == link,
+            SyntheticSample.recorded_at >= since,
+            or_(*(column > limits[name] for name, column in columns.items())),
+        )
+        .subquery()
+    )
+    kept = {"max_rtt_ms": ranked.c.rtt_ms, "max_jitter_ms": ranked.c.jitter_ms, "max_loss_pct": ranked.c.loss_pct}
+    rows = db.execute(
+        select(ranked)
+        .where(or_(*(and_(ranked.c[f"rank_{name}"] == 1, column > limits[name]) for name, column in kept.items())))
+        .order_by(ranked.c.recorded_at)
+    ).all()
+    return [_point(row) for row in rows]
+
+
+def _latest_sample(db: Session, run_ids: list[uuid.UUID], link: str, since: datetime) -> Optional[Any]:
+    rows = [
+        db.execute(
+            select(
+                SyntheticSample.recorded_at,
+                SyntheticSample.rtt_ms,
+                SyntheticSample.jitter_ms,
+                SyntheticSample.loss_pct,
+                SyntheticSample.verdict,
+            )
+            .where(
+                SyntheticSample.run_id == run_id, SyntheticSample.link == link, SyntheticSample.recorded_at >= since
+            )
+            .order_by(SyntheticSample.recorded_at.desc())
+            .limit(1)
+        ).first()
+        for run_id in run_ids
+    ]
+    return max((row for row in rows if row is not None), key=lambda row: row.recorded_at, default=None)
+
+
 @router.get("/health")
 def health(
     monitor_id: uuid.UUID,
@@ -585,57 +731,42 @@ def health(
         ).all()
     )
     runs = [run for run in all_runs if link in (run.links or [])]
-    run_ids = [run.id for run in runs]
-    samples = []
-    if run_ids:
-        samples = db.scalars(
-            select(SyntheticSample).where(
-                SyntheticSample.run_id.in_(run_ids),
-                SyntheticSample.link == link,
-                SyntheticSample.recorded_at >= since,
-            )
-        ).all()
-    by_slug: dict[str, list[SyntheticSample]] = {}
-    slug_of = {run.id: run.profile_slug for run in runs}
-    for sample in samples:
-        by_slug.setdefault(slug_of[sample.run_id], []).append(sample)
+    width = _BUCKETS.get(range)
     running_slugs = {run.profile_slug for run in runs}
     types = []
     for profile in profiles:
         if profile.slug not in running_slugs:
             continue
-        rows = sorted(by_slug.get(profile.slug, []), key=lambda sample: sample.recorded_at)
-        latest = rows[-1] if rows else None
         matched = [run for run in runs if run.profile_slug == profile.slug]
         options = {**(profile.options or {}), **((matched[-1].options if matched else None) or {})}
+        limits = {
+            "max_rtt_ms": _limit(options, "max_rtt_ms", 300),
+            "max_jitter_ms": _limit(options, "max_jitter_ms", 30),
+            "max_loss_pct": _limit(options, "max_loss_pct", 1),
+        }
+        run_ids = [run.id for run in matched]
+        latest = _latest_sample(db, run_ids, link, since)
+        if width is None:
+            points, peaks = _raw_points(db, run_ids, link, since), []
+        else:
+            points = _bucket_points(db, run_ids, link, since, width)
+            peaks = _peak_points(db, run_ids, link, since, width, limits)
         types.append(
             {
                 "slug": profile.slug,
                 "name": profile.name,
-                "limits": {
-                    "max_rtt_ms": _limit(options, "max_rtt_ms", 300),
-                    "max_jitter_ms": _limit(options, "max_jitter_ms", 30),
-                    "max_loss_pct": _limit(options, "max_loss_pct", 1),
-                },
+                "limits": limits,
                 "latest": {
                     "rtt_ms": latest.rtt_ms if latest else None,
                     "jitter_ms": latest.jitter_ms if latest else None,
                     "loss_pct": latest.loss_pct if latest else None,
                     "verdict": latest.verdict if latest else None,
                 },
-                "points": [
-                    {
-                        "t": row.recorded_at,
-                        "rtt_ms": row.rtt_ms,
-                        "jitter_ms": row.jitter_ms,
-                        "loss_pct": row.loss_pct,
-                        "verdict": row.verdict,
-                    }
-                    for row in rows
-                ],
+                "points": points,
+                "peaks": peaks,
             }
         )
-    diagnosis = _diagnose_health(db, monitor_id, link, all_runs, list(samples), since)
+    diagnosis = _diagnose_health(db, monitor_id, link, all_runs, since)
     return redact({"types": types, "diagnosis": diagnosis}, _user.role)
 
 

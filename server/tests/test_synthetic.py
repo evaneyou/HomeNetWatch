@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 
+import pytest
 from sqlalchemy import select
 
 from app.auth import hash_password
@@ -898,6 +899,76 @@ def test_health_uses_the_running_checks_limits(client, db):
     assert voice["limits"]["max_rtt_ms"] == 250
     assert voice["limits"]["max_jitter_ms"] == 20
     assert voice["limits"]["max_loss_pct"] == 0.5
+
+
+def test_long_range_health_is_averaged_and_keeps_every_spike(client, db):
+    monitor = _monitor(db)
+    if db.scalar(select(User).where(User.username == "admin")) is None:
+        db.add(User(username="admin", password_hash=hash_password("admin-change-me"), role=UserRole.admin, is_active=True))
+    run = SyntheticRun(
+        monitor_id=monitor.id,
+        profile_slug="voip-g711a",
+        mode="continuous",
+        links=["wired"],
+        options={"max_rtt_ms": 300, "max_jitter_ms": 30, "max_loss_pct": 1},
+        status="running",
+        finished_links=[],
+    )
+    db.add(run)
+    db.commit()
+    hour = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0) - timedelta(hours=30)
+    # (seconds into the hour, rtt, jitter, loss, verdict): a quiet hour with one RTT spike and two loss spikes.
+    readings = [(i * 10, 20.0, 2.0, 0.0, "pass") for i in range(100)]
+    readings += [(1200, 900.0, 2.0, 0.0, "fail"), (1300, 20.0, 2.0, 5.0, "fail"), (1400, 20.0, 2.0, 40.0, "fail")]
+    readings += [(3600 + i * 10, 30.0, 3.0, 0.0, "pass") for i in range(10)]
+    for index, (offset, rtt, jitter, loss, verdict) in enumerate(readings):
+        db.add(
+            SyntheticSample(
+                run_id=run.id,
+                link="wired",
+                sample_key=f"{index}:long",
+                interval_index=index,
+                recorded_at=hour + timedelta(seconds=offset),
+                rtt_ms=rtt,
+                jitter_ms=jitter,
+                loss_pct=loss,
+                verdict=verdict,
+                metrics={},
+            )
+        )
+    db.commit()
+    headers = login(client)
+
+    def voice(range_):
+        body = client.get(f"/api/v1/synthetic/health?monitor_id={monitor.id}&link=wired&range={range_}", headers=headers)
+        assert body.status_code == 200, body.text
+        return next(item for item in body.json()["types"] if item["slug"] == "voip-g711a")
+
+    month = voice("30d")
+    first, second = month["points"]
+    assert datetime.fromisoformat(first["t"]) == hour
+    assert first["rtt_ms"] == pytest.approx((102 * 20 + 900) / 103)
+    assert first["loss_pct"] == pytest.approx(45 / 103)
+    assert (first["verdict"], second["verdict"]) == ("fail", "pass")
+    # The worst real report for each metric over its limit, at its own time. The smaller loss spike is not needed.
+    assert [(datetime.fromisoformat(p["t"]) - hour, p["rtt_ms"], p["loss_pct"]) for p in month["peaks"]] == [
+        (timedelta(seconds=1200), 900.0, 0.0),
+        (timedelta(seconds=1400), 20.0, 40.0),
+    ]
+    assert month["latest"] == {"rtt_ms": 30.0, "jitter_ms": 3.0, "loss_pct": 0.0, "verdict": "pass"}
+    # Nothing in the last day, and short ranges are still every report.
+    assert voice("24h")["points"] == []
+    db.add(
+        SyntheticSample(
+            run_id=run.id, link="wired", sample_key="now:1", interval_index=1,
+            recorded_at=datetime.now(timezone.utc) - timedelta(minutes=5),
+            rtt_ms=25.0, jitter_ms=1.0, loss_pct=0.0, verdict="pass", metrics={},
+        )
+    )
+    db.commit()
+    hour_view = voice("1h")
+    assert [point["rtt_ms"] for point in hour_view["points"]] == [25.0]
+    assert hour_view["peaks"] == []
 
 
 def test_rfc3550_jitter_and_remote_desktop_rtcp_and_cross_link_diagnosis(client, db, monitor_token):

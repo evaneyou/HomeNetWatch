@@ -23,6 +23,10 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
 
 ### Changed
 
+- **Real-Time Application Health opens quickly on 24h, 7d and 30d:** the server now averages the reports (2 minutes,
+  15 minutes and 1 hour each) instead of sending every 10-second report to the browser. The real measurements that
+  crossed a limit are still sent and drawn, and a period with any failure still shows as failed. These ranges
+  refresh every minute.
 - **The dashboard loads faster:** every page but Home now downloads when it is first opened, so the first visit
   fetches about half as much script (223 KB compressed instead of 447 KB). Fingerprinted files are cached by the
   browser for a year instead of being re-checked on every visit. A tab left open across an update reloads once

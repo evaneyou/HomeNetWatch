@@ -1,0 +1,50 @@
+name: Merge tested library updates
+
+# When the tests have passed on a Dependabot pull request that moves libraries by a patch or a
+# minor version, merge it. Anything else is left for a person: major versions, base images,
+# workflow actions, and any pull request that someone else has pushed to.
+# Merging deploys nothing. The server asks the owner before it installs a new version.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  merge:
+    name: Merge a small library update
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # No code from the pull request is checked out or run here.
+      - name: Check what it changes, then merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          leave() { echo "Left for a person: $1"; exit 0; }
+          case "$BRANCH" in
+            dependabot/pip/*|dependabot/uv/*|dependabot/npm_and_yarn/*|dependabot/cargo/*) ;;
+            *) leave "not a library update" ;;
+          esac
+          pr=$(gh api "repos/$REPO/pulls?state=open&head=$OWNER:$BRANCH" --jq '.[] | select(.user.login == "dependabot[bot]" and .head.sha == env.SHA and .head.repo.full_name == env.REPO) | .number' | head -n 1)
+          [ -n "$pr" ] || leave "no open Dependabot pull request at the tested commit"
+          [ "$(gh api "repos/$REPO/pulls/$pr" --jq .commits)" = 1 ] || leave "more than one commit"
+          [ "$(gh api "repos/$REPO/commits/$SHA" --jq .author.login)" = "dependabot[bot]" ] || leave "the commit is not Dependabot's"
+          [ "$(gh api "repos/$REPO/commits/$SHA" --jq .commit.verification.verified)" = true ] || leave "the commit is not signed by GitHub"
+          sizes=$(gh api "repos/$REPO/commits/$SHA" --jq .commit.message | sed -n 's/^ *update-type: *//p')
+          [ -n "$sizes" ] || leave "the commit does not say how big the update is"
+          if grep -qvxE 'version-update:semver-(patch|minor)' <<<"$sizes"; then leave "a major update"; fi
+          gh pr merge "$pr" --repo "$REPO" --merge --match-head-commit "$SHA"

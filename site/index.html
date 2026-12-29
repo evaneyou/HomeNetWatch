@@ -61,7 +61,6 @@
           <a href="#layers">How it works</a>
           <a href="#features">What it does</a>
           <a href="#security">Security</a>
-          <a href="#lessons">What broke</a>
           <a href="#about-author">About</a>
           <a class="btn-live" href="https://live.homenetwatch.com/welcome/enter.html">Live dashboard</a>
         </nav>
@@ -198,14 +197,13 @@
               <div class="inspector-body">
                 <p>
                   I started with requirements and kept the design in two files the agents read before they work.
-                  <code>SPEC.md</code> says what the system is, and <code>CLAUDE.md</code> says how to work on it:
+                  One says what the system is, and the other says how to work on it:
                   sensors push and browsers only read, roles are enforced on the server, and secrets never enter the
                   public repo. Changes go through pull requests, where the server tests, the dashboard build and a
                   small set of browser tests run.
                 </p>
                 <div class="proof-links">
                   <a href="https://github.com/evaneyou/homenetwatch/blob/main/SPEC.md" target="_blank" rel="noopener">SPEC.md &nearr;</a>
-                  <a href="https://github.com/evaneyou/homenetwatch/blob/main/CLAUDE.md" target="_blank" rel="noopener">House rules &nearr;</a>
                   <a href="https://github.com/evaneyou/homenetwatch/pulls?q=is%3Apr+is%3Amerged" target="_blank" rel="noopener">Merged pull requests &nearr;</a>
                 </div>
               </div>
@@ -304,46 +302,6 @@
           </div>
         </section>
 
-        <section class="wrap section features" id="lessons">
-          <h2>What broke, and what I changed.</h2>
-          <div class="grid">
-            <article class="tile">
-              <div class="mono teal">FALSE ALARM</div>
-              <h3>Voice loss that wasn't there</h3>
-              <p>
-                Voice tests showed 100% loss while video was fine. The network was healthy. My receiver could track
-                4,096 streams and never dropped old ones, so it filled up after a few days. It now drops the stream
-                that has been silent longest.
-              </p>
-              <div class="proof-links">
-                <a href="https://github.com/evaneyou/RTN_PackGen/pull/21" target="_blank" rel="noopener">The fix &nearr;</a>
-              </div>
-            </article>
-            <article class="tile">
-              <div class="mono teal">OUTAGE</div>
-              <h3>One stuck query, 11 minutes down</h3>
-              <p>
-                One held database connection made requests queue until all 15 connections were in use, and every
-                sensor request failed. Queries, lock waits and idle transactions now have time limits.
-              </p>
-              <div class="proof-links">
-                <a href="https://github.com/evaneyou/homenetwatch/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog &nearr;</a>
-              </div>
-            </article>
-            <article class="tile">
-              <div class="mono teal">BAD MEASUREMENT</div>
-              <h3>A speed test that was too greedy</h3>
-              <p>
-                Each run moved about 500 MB, and Cloudflare refused my tests for hours afterwards. It now makes a few
-                transfers one at a time, smallest first, and waits as long as Cloudflare asks after a refusal.
-              </p>
-              <div class="proof-links">
-                <a href="https://github.com/evaneyou/homenetwatch/blob/main/monitor/README.md" target="_blank" rel="noopener">Agent README &nearr;</a>
-              </div>
-            </article>
-          </div>
-        </section>
-
         <section class="band" aria-label="Where AI fits">
           <div class="wrap band-row">
             <div class="band-quote">
@@ -352,13 +310,12 @@
             </div>
             <div class="band-side">
               <p>
-                Alerts come from plain rules, so the same failure always gives the same answer. When I want more, I ask Google
-                Gemini to read the evidence for a period and write up when the problem started, the likely cause and
+                Alerts come from plain rules, so the same failure always gives the same answer. When I want more, I ask an
+                AI model to read the evidence for a period and write up when the problem started, the likely cause and
                 what to fix. Guests see a sample report.
               </p>
               <div class="proof-links">
                 <a href="https://github.com/evaneyou/homenetwatch/blob/main/SPEC.md" target="_blank" rel="noopener">SPEC.md &nearr;</a>
-                <a href="https://github.com/evaneyou/homenetwatch/blob/main/CLAUDE.md" target="_blank" rel="noopener">House rules &nearr;</a>
                 <a href="https://live.homenetwatch.com/welcome/enter.html">Open the live dashboard</a>
               </div>
             </div>

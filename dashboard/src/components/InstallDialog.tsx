@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useInstallPrompt, type Phone } from "../install";
+import type { Phone } from "../install";
 
 function ShareIcon() {
   return (
@@ -11,12 +11,19 @@ function ShareIcon() {
 }
 
 /**
- * Puts the dashboard on the phone's home screen. Android browsers that support it get one Install button.
- * An iPhone, and an Android browser that has not offered its install box, gets the taps to make instead,
- * because a page is not allowed to do it for them.
+ * Puts the dashboard on the phone's home screen. Where the browser has an install box, one Install button
+ * opens it. An iPhone and Firefox on Android have none, so they get the taps to make instead, and so does
+ * the menu entry while the box is not ready.
  */
-export default function InstallDialog({ phone, onClose }: { phone: Phone; onClose: () => void }) {
-  const install = useInstallPrompt();
+export default function InstallDialog({
+  phone,
+  install,
+  onClose,
+}: {
+  phone: Phone;
+  install: (() => Promise<void>) | null;
+  onClose: () => void;
+}) {
   const [busy, setBusy] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
 

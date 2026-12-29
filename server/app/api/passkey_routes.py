@@ -3,17 +3,24 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Annotated
+from typing import Annotated, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import audit, passkeys
 from app.api.auth_routes import _finish_sign_in, _visitor_address
-from app.auth import account_failures, login_failures, require_admin, require_admin_csrf, verify_password
+from app.auth import (
+    account_failures,
+    login_failures,
+    password_is_fresh,
+    require_admin,
+    require_admin_csrf,
+    verify_password,
+)
 from app.config import Settings, get_settings
 from app.db import get_db
 from app.models import Passkey, User
@@ -81,7 +88,7 @@ def passkey_login(
     passkey.last_used_at = datetime.now(timezone.utc)
     audit.record(db, user.username, "login_passkey", passkey.name)
     login_failures.forget(address)
-    return _finish_sign_in(user, address, response, background, db, settings)
+    return _finish_sign_in(user, address, response, background, db, settings, with_password=False)
 
 
 @router.get("/settings/passkeys", response_model=list[PasskeyOut])
@@ -99,12 +106,22 @@ def new_passkey_options(
     db: Annotated[Session, Depends(get_db)],
     admin: Annotated[User, Depends(require_admin_csrf)],
     settings: Annotated[Settings, Depends(get_settings)],
+    hns_session: Annotated[Optional[str], Cookie(alias="hns_session")] = None,
 ) -> PasskeyOptionsOut:
-    """Start adding a passkey. The password is asked for again, so a copied session cookie can't add one."""
+    """Start adding a passkey. The password is asked for again, so an old, copied session cookie can't add one.
+
+    Right after a password sign-in it is not: the sign-in page offers a passkey there, in one tap.
+    """
     address = _visitor_address(request, settings)
     account = admin.username.lower()
     _refuse_if_blocked(login_failures.blocked(address) or account_failures.blocked(account))
-    if not verify_password(body.password, admin.password_hash):
+    if body.password is None:
+        if not password_is_fresh(hns_session, settings):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You signed in a while ago. Add the passkey under Settings, Passkeys, with your password.",
+            )
+    elif not verify_password(body.password, admin.password_hash):
         login_failures.record(address)
         account_failures.record(account)
         audit.record(db, admin.username, "passkey_password_wrong", address)

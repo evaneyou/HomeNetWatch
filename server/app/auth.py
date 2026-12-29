@@ -87,8 +87,23 @@ def _serializer(settings: Settings) -> URLSafeTimedSerializer:
     return URLSafeTimedSerializer(list(reversed(keys.keys(keys.SESSION, settings))), salt="hns-session")
 
 
-def create_session_token(user: User, settings: Settings) -> str:
-    return _serializer(settings).dumps({"uid": str(user.id), "sv": user.session_version})
+# For this long after a password sign-in the password is not asked for again to add a passkey.
+PASSWORD_FRESH_SECONDS = 10 * 60
+
+
+def create_session_token(user: User, settings: Settings, *, with_password: bool = False) -> str:
+    data = {"uid": str(user.id), "sv": user.session_version}
+    if with_password:
+        data["pw"] = 1
+    return _serializer(settings).dumps(data)
+
+
+def password_is_fresh(token: Optional[str], settings: Settings) -> bool:
+    """True when this session began with the password a few minutes ago. The cookie is signed and carries its age."""
+    try:
+        return _serializer(settings).loads(token or "", max_age=PASSWORD_FRESH_SECONDS).get("pw") == 1
+    except (BadSignature, AttributeError):
+        return False
 
 
 def session_user(token: Optional[str], db: Session, settings: Settings) -> Optional[User]:

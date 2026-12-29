@@ -4621,6 +4621,11 @@ button.npv-select {
   border-top: 1px solid var(--line);
 }
 
+.login-offer-title {
+  margin: 0.75rem 0 0.35rem;
+  font-size: 1.1rem;
+}
+
 .login-passkey {
   display: flex;
   align-items: center;

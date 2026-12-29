@@ -98,7 +98,7 @@ export default function InstallDialog({
           <ol className="install-steps">
             <li>
               <span>
-                Tap <MenuIcon /> at the top of the browser
+                In Chrome, tap <MenuIcon /> beside the address bar
               </span>
             </li>
             <li>
@@ -115,7 +115,8 @@ export default function InstallDialog({
         )}
         {asked && !install ? (
           <p className="install-note">
-            If the menu says <strong>Open HomeNetWatch</strong>, the app is already on this phone.
+            Chrome&apos;s menu, not the one on this page. If it says <strong>Open HomeNetWatch</strong>, the app is
+            already on this phone.
           </p>
         ) : null}
         {button ? (

@@ -22,6 +22,10 @@ test.describe("on an Android phone", () => {
     await signIn(page, "viewer");
     const offer = page.getByRole("dialog", { name: "Install HomeNetWatch" });
     await expect(offer.getByRole("button", { name: "Install", exact: true })).toBeVisible();
+    // Chrome on Android sends its install event only to a site with a service worker.
+    await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.state)).toBe(
+      "activated",
+    );
     await page.evaluate(browserOffersInstall);
     await offer.getByRole("button", { name: "Install", exact: true }).click();
     await expect(page.locator("body")).toHaveAttribute("data-prompted", "yes");

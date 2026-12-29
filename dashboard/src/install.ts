@@ -69,7 +69,15 @@ function keep(event: InstallPromptEvent | null) {
 
 /** Start listening. Called once, before the first render. */
 export function watchInstallPrompt() {
-  if (!installPhone()) return;
+  const phone = installPhone();
+  if (!phone) return;
+  // Without a service worker Chrome on Android still installs from its own menu, but never sends the event below.
+  // public/sw.js passes every request straight through.
+  if (phone === "android" && "serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {
+      // Refused (private mode, a blocked script): the card falls back to the browser-menu taps.
+    });
+  }
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
     keep(event as InstallPromptEvent);

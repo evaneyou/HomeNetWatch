@@ -63,7 +63,8 @@ changes, and the server sends identifying fields as `#` marks, which the dashboa
 ## Phone app
 
 `public/manifest.webmanifest` and the `app-icon-*` files make the dashboard installable from the browser, with no app
-store and no service worker, so it always needs a connection. `src/install.ts` detects the phone and keeps Chrome's
+store. `public/sw.js` is a service worker that passes every request through and caches nothing (Chrome on Android
+sends its install event only to a site that has one), so the dashboard always needs a connection. `src/install.ts` detects the phone and keeps Chrome's
 install event; `src/components/InstallDialog.tsx` is the offer shown to an admin or viewer, and from
 **Install app** in the menu. On Android the card has an Install button at once; tapped before Chrome's install box is
 ready (about 30 seconds on a first visit, and never once the app is installed), it shows the browser-menu taps

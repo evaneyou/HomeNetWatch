@@ -48,6 +48,9 @@ log = logging.getLogger(__name__)
 RAW_DAYS = 60
 
 _STATUS_RANK = {ResultStatus.ok: 0, ResultStatus.degraded: 1, ResultStatus.fail: 2}
+# Without this SQLAlchemy compares every loaded row with each delete, in Python. The roll-ups send one delete for
+# each group, so a day of Wi-Fi scans held a core and a transaction for more than 14 minutes (2026-12-29).
+_NO_SYNC = {"synchronize_session": False}
 _METRIC_KEYS = ("rtt_ms", "loss_pct", "total_ms", "up_mbps", "down_mbps")
 
 
@@ -225,7 +228,10 @@ def _rollup_results(db: Session, start: datetime, end: datetime, resolution: str
             rolled += 1
             averaged = _average_result(members, bucket)
             finished_at = max(m.finished_at for m in members)
-            db.execute(delete(TestResult).where(TestResult.id.in_([m.id for m in members])))
+            db.execute(
+                delete(TestResult).where(TestResult.id.in_([m.id for m in members])),
+                execution_options=_NO_SYNC,
+            )
             db.add(
                 TestResult(
                     external_id=f"rollup-{uuid.uuid4().hex}",
@@ -277,7 +283,10 @@ def _rollup_wifi(db: Session, start: datetime, end: datetime, resolution: str) -
                 max_link_rate_mbps=round(_mean(m.max_link_rate_mbps for m in members)),
                 client_count=round(_mean(m.client_count for m in members)),
             )
-            db.execute(delete(WifiObservation).where(WifiObservation.id.in_([m.id for m in members])))
+            db.execute(
+                delete(WifiObservation).where(WifiObservation.id.in_([m.id for m in members])),
+                execution_options=_NO_SYNC,
+            )
             db.add(averaged)
         db.flush()
     return rolled
@@ -299,7 +308,10 @@ def _rollup_channels(db: Session, start: datetime, end: datetime, resolution: st
                 continue
             rolled += 1
             latest = max(members, key=lambda row: row.measured_at)
-            db.execute(delete(RfChannelStat).where(RfChannelStat.id.in_([m.id for m in members])))
+            db.execute(
+                delete(RfChannelStat).where(RfChannelStat.id.in_([m.id for m in members])),
+                execution_options=_NO_SYNC,
+            )
             db.add(
                 RfChannelStat(
                     monitor_id=latest.monitor_id,
@@ -331,7 +343,10 @@ def _rollup_clients(db: Session, start: datetime, end: datetime, resolution: str
             rolled += 1
             latest = max(members, key=lambda row: row.observed_at)
             bucket = _bucket(latest.observed_at, resolution)
-            db.execute(delete(RfClient).where(RfClient.id.in_([m.id for m in members])))
+            db.execute(
+                delete(RfClient).where(RfClient.id.in_([m.id for m in members])),
+                execution_options=_NO_SYNC,
+            )
             probed: list[str] = []
             for member in members:
                 try:

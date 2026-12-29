@@ -44,9 +44,13 @@ export function quietInstallOffer() {
   }
 }
 
-/** Whether to offer the install when a signed-in phone opens the dashboard. */
+/**
+ * Whether to show the card with the taps to make when a signed-in phone opens the dashboard. Not where the browser
+ * presents an install prompt of its own (Chrome on Android): that one installs in one tap, and two offers are one too many.
+ */
 export function shouldOfferInstall(): boolean {
-  if (!installPhone()) return false;
+  const phone = installPhone();
+  if (!phone || (phone === "android" && hasInstallBox)) return false;
   try {
     return Number(window.localStorage.getItem(QUIET_KEY) ?? 0) < Date.now();
   } catch {
@@ -57,8 +61,9 @@ export function shouldOfferInstall(): boolean {
 /** Chrome, Edge, Samsung Internet and the like can open an install box from a button. Firefox and iOS cannot. */
 export const hasInstallBox = "onbeforeinstallprompt" in window;
 
-// Chrome fires its event once per page load, so it is caught here and kept. On a first visit it comes only after a tap
-// and about 30 seconds on the site; from then on it comes as the page opens, before anyone has signed in.
+// Chrome fires its event once per page load, when it is ready to install the site: after a tap and about 30 seconds
+// on the site, and not at all while the app is installed or for some weeks after its prompt was turned down. It is
+// kept here so that the menu entry can open the same box.
 let kept: InstallPromptEvent | null = null;
 const listeners = new Set<() => void>();
 
@@ -71,21 +76,22 @@ function keep(event: InstallPromptEvent | null) {
 export function watchInstallPrompt() {
   const phone = installPhone();
   if (!phone) return;
-  // Without a service worker Chrome on Android still installs from its own menu, but never sends the event below.
-  // public/sw.js passes every request straight through.
-  if (phone === "android" && "serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/sw.js").catch(() => {
-      // Refused (private mode, a blocked script): the card falls back to the browser-menu taps.
-    });
-  }
   window.addEventListener("beforeinstallprompt", (event) => {
-    event.preventDefault();
+    // Not cancelled, on purpose: Chrome on Android then presents its own install prompt, with its own Install
+    // button, as it does on any installable site. Cancelling it left this page to guess when Chrome was ready.
     keep(event as InstallPromptEvent);
   });
   window.addEventListener("appinstalled", () => {
     keep(null);
     quietInstallOffer();
   });
+  // An earlier release registered a pass-through service worker on Android. It was not needed: remove it.
+  if (phone === "android" && "serviceWorker" in navigator) {
+    void navigator.serviceWorker
+      .getRegistrations()
+      .then((all) => all.forEach((one) => void one.unregister()))
+      .catch(() => undefined);
+  }
 }
 
 /** Opens the browser's own install box, or null while the browser has not offered one. */
@@ -101,9 +107,12 @@ export function useInstallPrompt(): (() => Promise<void>) | null {
   }, []);
   if (!event) return null;
   return async () => {
-    await event.prompt();
-    await event.userChoice;
-    // An event can be used only once. Chrome sends a new one if the install was turned down.
-    if (kept === event) keep(null);
+    try {
+      await event.prompt();
+      await event.userChoice;
+    } finally {
+      // An event can be used only once, and not at all once Chrome has shown its own prompt for it.
+      if (kept === event) keep(null);
+    }
   };
 }

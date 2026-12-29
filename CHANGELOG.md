@@ -49,6 +49,9 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
 
 ### Fixed
 
+- **An agent request could fail when two agents asked for the traffic tool's key at the same moment:** both requests
+  used the same temporary file, so one found it already gone. Each write now has its own, and requests that create or
+  publish the shared key take turns.
 - **Daily clean-up held a processor core for over 14 minutes:** averaging one day of old Wi-Fi scans compared every
   loaded row with every delete. It now takes seconds, with the same result.
 - **A guest's page could read the whole Wi-Fi scan table many times at once:** the names to hide were read again by

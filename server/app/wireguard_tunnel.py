@@ -7,10 +7,14 @@ The hub writes server.pub and a handshakes file from `wg show wg0 latest-handsha
 from __future__ import annotations
 
 import base64
+import fcntl
 import logging
 import os
 import secrets
+import tempfile
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from datetime import datetime, timezone
@@ -261,13 +265,7 @@ def _psk_path(directory: Path, monitor_id: uuid.UUID, link: str = "wired") -> Pa
 
 
 def _write_private(target: Path, text: str) -> None:
-    target.parent.mkdir(mode=0o700, exist_ok=True)
-    temporary = target.with_name(f"{target.name}.{os.getpid()}.tmp")
-    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(text)
-    os.chmod(temporary, 0o600)
-    temporary.replace(target)
+    _write_bytes(target, text.encode("utf-8"))
 
 
 def _require_state_dir() -> Path:
@@ -303,6 +301,24 @@ def ensure_srtp_key(monitor_id: uuid.UUID) -> bytes | None:
     directory = _state_dir()
     if directory is None:
         return None
+    # Agents ask at the same moment, on several threads. One at a time, so they can't create two different
+    # keys, and the clean-up in _publish_srtp_key can't delete a file another request is still writing.
+    with _locked(directory / "srtp.lock"):
+        return _shared_srtp_key(directory)
+
+
+@contextmanager
+def _locked(path: Path) -> Iterator[None]:
+    """Hold an exclusive lock on a file, across threads, processes and containers that share the volume."""
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _shared_srtp_key(directory: Path) -> bytes:
     master = _srtp_master(directory)
     store = directory / "srtp"
     path = store / f"{SHARED_SRTP}.bin"
@@ -363,13 +379,16 @@ def _give_to_receiver(path: Path) -> None:
 
 
 def _write_bytes(target: Path, data: bytes) -> None:
+    """Replace a private file in one step. Each call has its own temporary file: calls can overlap."""
     target.parent.mkdir(mode=0o700, exist_ok=True)
-    temporary = target.with_name(f"{target.name}.{os.getpid()}.tmp")
-    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "wb") as handle:
-        handle.write(data)
-    os.chmod(temporary, 0o600)
-    temporary.replace(target)
+    fd, name = tempfile.mkstemp(prefix=f"{target.name}.", suffix=".tmp", dir=target.parent)  # mode 0600
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+        os.replace(name, target)
+    except BaseException:
+        Path(name).unlink(missing_ok=True)
+        raise
 
 
 def _state_dir() -> Path | None:

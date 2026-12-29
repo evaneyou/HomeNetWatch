@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "HomeNetWatch",
+  "short_name": "HomeNetWatch",
+  "description": "Home network monitoring: remote agents test the wired and Wi-Fi paths and report what they find.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0e0c15",
+  "theme_color": "#0e0c15",
+  "icons": [
+    { "src": "/app-icon-192.png?v=1", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/app-icon-512.png?v=1", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/app-icon-maskable-512.png?v=1", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import type { ComponentType, FormEvent } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ApiError, api } from "./api";
 import { GuestGate, useGuestIdle } from "./guestGate";
 import OverviewPage from "./pages/OverviewPage";
 import AppFooter from "./components/AppFooter";
+import InstallDialog from "./components/InstallDialog";
+import { installPhone, quietInstallOffer, shouldOfferInstall } from "./install";
 import type { User } from "./types";
 
 // After a deploy, a tab opened on the old version asks for page files that no longer exist. Reload once to pick
@@ -344,7 +346,7 @@ function LegacyMonitorRedirect({ log = false }: { log?: boolean }) {
   return <Navigate to={query ? `${path}?${query}` : path} replace />;
 }
 
-function MenuIcon({ name }: { name: "airwaves" | "issues" | "server" | "settings" | "path" | "speed" | "network" | "kpi" | "about" | "logout" }) {
+function MenuIcon({ name }: { name: "airwaves" | "issues" | "server" | "settings" | "path" | "speed" | "network" | "kpi" | "install" | "about" | "logout" }) {
   return (
     <svg className="menu-icon" viewBox="0 0 24 24" aria-hidden="true">
       {name === "airwaves" ? (
@@ -405,6 +407,12 @@ function MenuIcon({ name }: { name: "airwaves" | "issues" | "server" | "settings
           <path d="M12 4.5c2.4 2 3.6 4.6 3.6 7.5s-1.2 5.5-3.6 7.5c-2.4-2-3.6-4.6-3.6-7.5s1.2-5.5 3.6-7.5" />
         </>
       ) : null}
+      {name === "install" ? (
+        <>
+          <rect x="6.5" y="3.5" width="11" height="17" rx="2.2" />
+          <path d="M12 7.5v6.5M9.3 11.4 12 14l2.7-2.6" />
+        </>
+      ) : null}
       {name === "about" ? (
         <>
           <circle cx="12" cy="12" r="7.5" />
@@ -423,7 +431,15 @@ function MenuIcon({ name }: { name: "airwaves" | "issues" | "server" | "settings
   );
 }
 
-function Shell({ role, onLogout }: { role: User["role"]; onLogout: () => void }) {
+function Shell({
+  role,
+  justSignedIn,
+  onLogout,
+}: {
+  role: User["role"];
+  justSignedIn: boolean;
+  onLogout: () => void;
+}) {
   const loc = useLocation();
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -431,6 +447,13 @@ function Shell({ role, onLogout }: { role: User["role"]; onLogout: () => void })
   useGuestIdle(role, onLogout);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  // A guest is a passing visitor with a 3-minute session, so only the household is offered the app.
+  const phone = role === "guest" ? null : installPhone();
+  const [installOpen, setInstallOpen] = useState(() => justSignedIn && phone !== null && shouldOfferInstall());
+  const closeInstall = useCallback(() => {
+    quietInstallOffer();
+    setInstallOpen(false);
+  }, []);
   const links = [
     { to: "/airwaves", label: "Airwaves", icon: "airwaves" as const },
     { to: "/issues", label: "Issues", icon: "issues" as const },
@@ -561,6 +584,20 @@ function Shell({ role, onLogout }: { role: User["role"]; onLogout: () => void })
                   );
                 })}
               <div className="menu-rule" role="separator" />
+              {phone ? (
+                <button
+                  className="menu-item"
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setInstallOpen(true);
+                  }}
+                >
+                  <MenuIcon name="install" />
+                  Install app
+                </button>
+              ) : null}
               <Link to="/about" role="menuitem" className={loc.pathname.startsWith("/about") ? "active" : ""}>
                 <MenuIcon name="about" />
                 About
@@ -623,6 +660,7 @@ function Shell({ role, onLogout }: { role: User["role"]; onLogout: () => void })
         </Suspense>
       </main>
       <AppFooter />
+      {phone && installOpen ? <InstallDialog phone={phone} onClose={closeInstall} /> : null}
       </div>
     </GuestGate>
   );
@@ -630,6 +668,7 @@ function Shell({ role, onLogout }: { role: User["role"]; onLogout: () => void })
 
 export default function App() {
   const qc = useQueryClient();
+  const [justSignedIn, setJustSignedIn] = useState(false);
   const me = useQuery({
     queryKey: ["me"],
     queryFn: () => api.me() as Promise<User>,
@@ -663,6 +702,7 @@ export default function App() {
     return (
       <Login
         onSuccess={() => {
+          setJustSignedIn(true);
           void qc.invalidateQueries({ queryKey: ["me"] });
         }}
       />
@@ -672,6 +712,7 @@ export default function App() {
   return (
     <Shell
       role={me.data.role}
+      justSignedIn={justSignedIn}
       onLogout={() => {
         void api.logout().finally(() => {
           qc.setQueryData(["me"], null);

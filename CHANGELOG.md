@@ -23,6 +23,8 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
 
 ### Changed
 
+- **Landing page rewritten as a project showcase:** `site/` now explains in plain words how the system works, how it
+  was built and how it is secured. The design is unchanged.
 - **The dashboard loads faster:** every page but Home now downloads when it is first opened, so the first visit
   fetches about half as much script (223 KB compressed instead of 447 KB). Fingerprinted files are cached by the
   browser for a year instead of being re-checked on every visit. A tab left open across an update reloads once

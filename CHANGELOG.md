@@ -27,6 +27,13 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
   fetches about half as much script (223 KB compressed instead of 447 KB). Fingerprinted files are cached by the
   browser for a year instead of being re-checked on every visit. A tab left open across an update reloads once
   instead of breaking when it opens a page.
+- **Airwaves: an attack on someone else's Wi-Fi is no longer shown as critical.** A deauth flood, disconnect or
+  auth flood, crypto drop, BSS timestamp or BSSID spoof, WPS brute force or WPA3 downgrade is rated by its type
+  only on an access point you trust. On any other access point it is rated info on the Security tab (where it
+  is marked "another network"), in the agent log and in the unified log, so a neighbour's router restarting no
+  longer fills the list with red. Alerts that name the offender (AP spoof, evil twin, Karma, AirJack, rogue
+  DHCP, ARP spoof) keep their rating wherever they are seen. Issues and Telegram messages are unchanged: they
+  were already raised only for trusted access points. Migration `0059_airwave_alert_own_network` (a view only).
 
 ### Fixed
 

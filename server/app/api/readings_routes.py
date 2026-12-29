@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import Select, desc, func, literal, or_, select, text, union_all
 from sqlalchemy.orm import Session, joinedload
 
-from app.api.rf_routes import rf_alert_severity
+from app.api.rf_routes import rf_alert_severity, trusted_bssids
 from app.auth import get_current_user
 from app.db import get_db
 from app.internet_tests import (
@@ -833,8 +833,8 @@ def _synthetic_page(db: Session, monitor: Monitor, slug: str, offset: int, limit
     )
 
 
-def _rf_alert_out(alert: RfAlert, monitor: Monitor) -> ResultOut:
-    sev = rf_alert_severity(alert.alert_type)
+def _rf_alert_out(alert: RfAlert, monitor: Monitor, trusted: set[str]) -> ResultOut:
+    sev = rf_alert_severity(alert.alert_type, alert.bssid, trusted)
     if sev == "critical":
         status = "fail"
     elif sev == "warning":
@@ -873,11 +873,12 @@ def _airwave_page(db: Session, monitor: Monitor, offset: int, limit: int) -> Res
         .offset(offset)
         .limit(limit)
     ).all()
+    trusted = trusted_bssids(db, monitor.id)
     return ResultPage(
         total=total,
         offset=offset,
         limit=limit,
-        items=[_rf_alert_out(row, monitor) for row in rows],
+        items=[_rf_alert_out(row, monitor, trusted) for row in rows],
     )
 
 
@@ -1022,6 +1023,7 @@ def _merged_page(db: Session, monitor: Monitor, offset: int, limit: int) -> Resu
             ).all()
         }
     names = _profile_names(db, {row.run.profile_slug for row in sample_rows.values()})
+    trusted = trusted_bssids(db, monitor.id) if airwave_rows else set()
     items = []
     for row_id, src in picked:
         if src == "test" and row_id in test_rows:
@@ -1029,7 +1031,7 @@ def _merged_page(db: Session, monitor: Monitor, offset: int, limit: int) -> Resu
         elif src == "sample" and row_id in sample_rows:
             items.append(_synthetic_out(sample_rows[row_id], monitor, names))
         elif src == "airwave" and row_id in airwave_rows:
-            items.append(_rf_alert_out(airwave_rows[row_id], monitor))
+            items.append(_rf_alert_out(airwave_rows[row_id], monitor, trusted))
         elif src == "syslog" and row_id in syslog_rows:
             items.append(_system_log_out(syslog_rows[row_id], monitor))
     return ResultPage(total=total, offset=offset, limit=limit, items=items)

@@ -635,6 +635,8 @@ class RfAlertOut(BaseModel):
     text: str
     observed_at: datetime
     severity: str = "info"
+    # An attack on an access point that is not the owner's: rated info whatever its type.
+    other_network: bool = False
 
 
 class RfClientPoint(BaseModel):

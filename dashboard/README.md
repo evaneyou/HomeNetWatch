@@ -66,7 +66,8 @@ changes, and the server sends identifying fields as `#` marks, which the dashboa
 store and no service worker, so it always needs a connection. `src/install.ts` detects the phone and keeps Chrome's
 install event; `src/components/InstallDialog.tsx` is the offer shown to an admin or viewer, and from
 **Install app** in the menu. On Android the card has an Install button at once; tapped before Chrome's install box is
-ready (about 30 seconds on a first visit), it waits for it. Raise the `?v=` on an icon's address when the picture changes.
+ready (about 30 seconds on a first visit, and never once the app is installed), it shows the browser-menu taps
+instead. Raise the `?v=` on an icon's address when the picture changes.
 
 ## Layout
 

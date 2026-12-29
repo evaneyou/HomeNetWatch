@@ -49,6 +49,9 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
 
 ### Fixed
 
+- **The phone Install button could look dead:** tapped before Chrome's install box was ready, or with the app
+  already installed, it sat on "Getting ready…" for 35 seconds. It now shows the browser-menu taps at once, which work
+  at any time, and opens Chrome's box whenever that is ready.
 - **Daily clean-up held a processor core for over 14 minutes:** averaging one day of old Wi-Fi scans compared every
   loaded row with every delete. It now takes seconds, with the same result.
 - **A guest's page could read the whole Wi-Fi scan table many times at once:** the names to hide were read again by

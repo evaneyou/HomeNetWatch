@@ -91,6 +91,13 @@ alone, as before. If Resend is unreachable, the code is sent to the Telegram cha
 if that is not set up either, the password alone signs in and the audit log records `login_code_undeliverable`.
 To turn the code off in an emergency, remove `RESEND_API_KEY` from `.env` and restart the server.
 
+### Passkeys
+
+The admin can add passkeys under **Settings → Passkeys** and then sign in with a face, fingerprint or device PIN.
+There is nothing to turn on: they work on the addresses in `PUBLIC_URL` and `CORS_ORIGINS`, over HTTPS (or on
+`localhost`), and not on a bare IP address. A passkey belongs to the host name it was made on, so after changing
+the domain, sign in with the password and add new ones.
+
 ## 4. Start it
 
 Clone the RTNP sources **before** the first `./scripts/deploy.sh`: the `rtnp` image builds from a copy of the

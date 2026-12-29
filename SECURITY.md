@@ -45,6 +45,10 @@ expose any part of this stack beyond your own machine:
   capabilities back to the API services.
 - If a session cookie may have been copied, run `docker compose exec server python -m app.sessions revoke <username>`
   (or `--all`). Signing out or setting a new password does the same for that account.
+- A passkey signs the admin in without the password or the emailed code, because the device checks a face, finger or
+  PIN first. Adding one asks for the password again and tells the owner on Telegram. Signing out everywhere or
+  setting a new password does not remove passkeys: if a device is lost, remove its passkey under
+  **Settings → Passkeys**.
 - Sign-ins (with the address), failed sign-ins, sign-in blocks and changes to the alert, Gemini and test settings
   are kept in `audit_events` for the log retention period. Read them with
   `docker compose exec db psql -U hns -d hns -c "select created_at, username, action, detail from audit_events order by created_at desc limit 50"`.

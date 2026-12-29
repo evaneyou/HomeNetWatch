@@ -39,6 +39,35 @@ class PasswordResetRequest(BaseModel):
     password: str = Field(min_length=12, max_length=72)
 
 
+class PasskeyOptionsOut(BaseModel):
+    """What the browser's passkey prompt needs, and the signed challenge that must come back with its answer."""
+
+    challenge: str
+    options: dict[str, Any]
+
+
+class PasskeyLoginRequest(BaseModel):
+    challenge: str = Field(max_length=1024)
+    credential: dict[str, Any]
+
+
+class PasskeyCreateOptionsRequest(BaseModel):
+    password: str = Field(max_length=256)
+
+
+class PasskeyCreateRequest(BaseModel):
+    challenge: str = Field(max_length=1024)
+    credential: dict[str, Any]
+    name: str = Field(max_length=64)
+
+
+class PasskeyOut(BaseModel):
+    id: UUID
+    name: str
+    created_at: datetime
+    last_used_at: Optional[datetime]
+
+
 class MonitorLocationIn(BaseModel):
     latitude: Optional[float] = None
     longitude: Optional[float] = None

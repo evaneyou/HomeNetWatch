@@ -26,6 +26,7 @@ INSTALLER_CODE = "installer-code"
 STORED_SECRETS = "stored-secrets"
 LOGIN_CODE = "login-code"
 PASSWORD_RESET = "password-reset"
+PASSKEY = "passkey"
 _SALT = b"homenetwatch-keys-v1"
 
 

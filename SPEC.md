@@ -37,6 +37,7 @@ Agents stay on the LAN and make outbound connections only: HTTPS to port 8848 fo
 - Retention for `test_results` and `wifi_observations`: raw for 60 days, hourly averages from 60 days to 12 months, daily averages from 12 months to 2 years, then deleted. The server runs this once a day. Issues are kept as written.
 - `users` — admin, viewer, and guest with a password hash. A guest can read every page. Changes stay admin-only (enforced by the server), and a guest session ends after 3 minutes idle. `GET /api/v1/auth/guest` opens `/welcome/enter.html`, which signs the visitor in as the guest from the same site. In a guest response the server replaces each letter and digit of an identifying field (addresses, city, provider, host names, interface names, device MACs and wireless names) with `#`, keeping dots, colons and spaces, so the real value never leaves the server; a leading word joiner (U+2060) marks the value and the dashboard blurs it, so a guest can see that something is hidden. A saved place keeps its state and country readable, and Path View hides only the source (home) hop. Traffic-class markings (`tos`, `dscp`) are dropped.
 - `issues` — open/resolved problems with optional `root_cause_stage`
+- `passkeys` — an admin's passkeys: credential id, public key, name and last use. The private key never leaves the device
 - Also: `installer_codes` and `enrollment_checkins` (enrollment), `adhoc_traces`, `speed_tests` / `speed_samples`, `synthetic_profiles` / `synthetic_runs` / `synthetic_samples` and `stress_runs` (RTNP flows), `rtnp_secrets`, `ap_inventory`, `rf_alerts`, `rf_channel_stats`, `rf_clients`, `lan_scan_runs` / `lan_scan_hosts` (Airwaves), `kpi_hourly` / `kpi_daily`, `alert_events` and `telegram_settings`, `gemini_settings`, `guest_visits` (kept a year), `server_samples`, `server_storage`, `server_db_daily`, `server_advisories`, `server_stuck` (Server Health), settings tables, `audit_events` and `system_logs`
 
 ## API surface
@@ -48,6 +49,9 @@ Agents stay on the LAN and make outbound connections only: HTTPS to port 8848 fo
 | `POST` | `/api/v1/auth/login/verify` | Finishes an admin sign-in with the emailed 6-digit code (10 minutes, 5 tries, one use) |
 | `POST` | `/api/v1/auth/password/forgot` | Emails the admin a one-time reset link (30 minutes). Always `204`, rate limited |
 | `POST` | `/api/v1/auth/password/reset` | Sets a new password from the emailed link and signs out every session |
+| `POST` | `/api/v1/auth/passkey/options` | Public. A passkey challenge (5 minutes, one use); names no account |
+| `POST` | `/api/v1/auth/passkey/login` | Signs an admin in with a passkey alone, with no password or emailed code. Rate limited |
+| `GET`/`POST`/`DELETE` | `/api/v1/settings/passkeys` | Admin + CSRF. List, add and remove your own passkeys. Adding starts at `POST …/options`, which asks for the password again |
 | `POST` | `/api/v1/auth/logout` | Clear cookie |
 | `GET` | `/api/v1/auth/me` | Current user, plus the CSRF token for enrollment actions |
 | `POST` | `/api/v1/ingest` | Remote agent Bearer ingest (idempotent by result id) |
@@ -85,7 +89,7 @@ Other route groups, all under `/api/v1` (the full list with request and response
 | Airwaves | `/rf/*` (overview, access points and trust, clients, channel snapshot, alerts, security, scan now, LAN scans), `/wifi-scans` |
 | KPI | `/kpi`, `/kpi/daily`, `/kpi/root-cause` |
 | Server Health | `/server-health`, `/server-health/software`, `POST /server-health/fault-simulation` |
-| Settings | `/settings/internet-service`, `/settings/web-services`, `/settings/web-stability`, `/settings/telegram/*`, `/settings/gemini`, `/settings/guest-visits` |
+| Settings | `/settings/internet-service`, `/settings/web-services`, `/settings/web-stability`, `/settings/telegram/*`, `/settings/gemini`, `/settings/passkeys`, `/settings/guest-visits` |
 | Logs | `/logs/unified` |
 
 Enrollment / config ETag matrix and webhooks are deferred.

@@ -52,7 +52,8 @@ class PasskeyLoginRequest(BaseModel):
 
 
 class PasskeyCreateOptionsRequest(BaseModel):
-    password: str = Field(max_length=256)
+    # Not needed in the first minutes after a password sign-in.
+    password: Optional[str] = Field(default=None, max_length=256)
 
 
 class PasskeyCreateRequest(BaseModel):

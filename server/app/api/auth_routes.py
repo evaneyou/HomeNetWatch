@@ -91,10 +91,17 @@ def _visitor_address(request: Request, settings: Settings) -> str:
 
 
 def _finish_sign_in(
-    user: User, address: str, response: Response, background: BackgroundTasks, db: Session, settings: Settings
+    user: User,
+    address: str,
+    response: Response,
+    background: BackgroundTasks,
+    db: Session,
+    settings: Settings,
+    *,
+    with_password: bool,
 ) -> UserOut:
     """Record a named account's sign-in, alert on a new address, and set the session cookie."""
-    token = create_session_token(user, settings)
+    token = create_session_token(user, settings, with_password=with_password)
     unfamiliar = audit.new_address(db, user.username, address)
     audit.record(db, user.username, "login", address)
     db.commit()
@@ -182,7 +189,7 @@ def login(
         challenge = _send_sign_in_code(user, address, db, settings)
         if challenge is not None:
             return challenge
-    return _finish_sign_in(user, address, response, background, db, settings)
+    return _finish_sign_in(user, address, response, background, db, settings, with_password=True)
 
 
 @router.post("/auth/login/verify", response_model=UserOut)
@@ -217,7 +224,7 @@ def login_verify(
     if not email_auth.used_challenges.take(key):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="That code has already been used.")
     login_failures.forget(address)
-    return _finish_sign_in(user, address, response, background, db, settings)
+    return _finish_sign_in(user, address, response, background, db, settings, with_password=True)
 
 
 @router.post("/auth/password/forgot", status_code=status.HTTP_204_NO_CONTENT)

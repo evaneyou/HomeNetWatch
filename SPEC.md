@@ -51,7 +51,7 @@ Agents stay on the LAN and make outbound connections only: HTTPS to port 8848 fo
 | `POST` | `/api/v1/auth/password/reset` | Sets a new password from the emailed link and signs out every session |
 | `POST` | `/api/v1/auth/passkey/options` | Public. A passkey challenge (5 minutes, one use); names no account |
 | `POST` | `/api/v1/auth/passkey/login` | Signs an admin in with a passkey alone, with no password or emailed code. Rate limited |
-| `GET`/`POST`/`DELETE` | `/api/v1/settings/passkeys` | Admin + CSRF. List, add and remove your own passkeys. Adding starts at `POST …/options`, which asks for the password again |
+| `GET`/`POST`/`DELETE` | `/api/v1/settings/passkeys` | Admin + CSRF. List, add and remove your own passkeys. Adding starts at `POST …/options`, which asks for the password again unless the session began with it in the last 10 minutes |
 | `POST` | `/api/v1/auth/logout` | Clear cookie |
 | `GET` | `/api/v1/auth/me` | Current user, plus the CSRF token for enrollment actions |
 | `POST` | `/api/v1/ingest` | Remote agent Bearer ingest (idempotent by result id) |

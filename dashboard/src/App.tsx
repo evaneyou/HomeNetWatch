@@ -685,7 +685,8 @@ function Shell({ role, onLogout }: { role: User["role"]; onLogout: () => void })
                   role="menuitem"
                   onClick={() => {
                     setMenuOpen(false);
-                    if (install) void install();
+                    // Chrome's own box when it has offered one; the card with the taps when it has not, or refuses.
+                    if (install) install().catch(() => setInstallOpen(true));
                     else setInstallOpen(true);
                   }}
                 >

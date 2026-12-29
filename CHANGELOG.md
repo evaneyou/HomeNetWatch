@@ -49,12 +49,12 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
 
 ### Fixed
 
-- **The phone Install button could look dead:** tapped before Chrome's install box was ready, or with the app
-  already installed, it sat on "Getting ready…" for 35 seconds. It now shows the browser-menu taps at once, which work
-  at any time, and opens Chrome's box whenever that is ready. The taps now say they are in Chrome's own menu, not the
-  dashboard's, whose **Install app** entry led back to the same card.
-- **Chrome on Android never offered its one-tap install:** the dashboard had no service worker, and Chrome on Android
-  sends its install event only to a site with one. A pass-through worker (`sw.js`, no caching) is registered on Android.
+- **Android install is Chrome's own one-tap prompt again:** the dashboard cancelled the install prompt Chrome
+  presents on an installable site and put its own card in its place, whose button could only wait for Chrome ("Getting
+  ready…") and then list menu taps. Chrome's prompt is no longer cancelled, so it appears by itself with an Install
+  button, as on any other installable site. The dashboard's card is now shown by itself only where the browser has no
+  prompt of its own (iPhone, Firefox). **Install app** in the menu opens Chrome's box when Chrome has offered one, and
+  otherwise shows the taps in Chrome's own menu.
 - **An agent request could fail when two agents asked for the traffic tool's key at the same moment:** both requests
   used the same temporary file, so one found it already gone. Each write now has its own, and requests that create or
   publish the shared key take turns.

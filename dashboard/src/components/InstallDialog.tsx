@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { hasInstallBox, type Phone } from "../install";
+import type { Phone } from "../install";
 
 function MenuIcon() {
   return (
@@ -21,10 +21,9 @@ function ShareIcon() {
 }
 
 /**
- * Puts the dashboard on the phone's home screen. Where the browser has an install box, the card has one Install
- * button. Chrome decides when that box is ready (after about 30 seconds on the site, and never once the app is
- * installed), so a tap before then shows the browser-menu taps at once: those work at any time. An iPhone and
- * Firefox on Android have no such box and get the taps from the start.
+ * Puts the dashboard on the phone's home screen. With the browser's install box in hand (Chrome on Android, once it
+ * has offered one) the card has one Install button. Otherwise it shows the taps to make: an iPhone and Firefox have
+ * no such box, and Chrome holds its own back while the app is installed or after its prompt was turned down.
  */
 export default function InstallDialog({
   phone,
@@ -36,9 +35,6 @@ export default function InstallDialog({
   onClose: () => void;
 }) {
   const [busy, setBusy] = useState(false);
-  // Install was tapped while the browser had no box to open.
-  const [asked, setAsked] = useState(false);
-  const button = install !== null || (phone === "android" && hasInstallBox && !asked);
   const cardRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -54,12 +50,14 @@ export default function InstallDialog({
   }, [onClose]);
 
   async function run() {
-    if (!install) return setAsked(true);
+    if (!install) return;
     setBusy(true);
     try {
       await install();
-    } finally {
       onClose();
+    } catch {
+      // The browser refused to open its box. It is gone now, so the card shows the taps instead.
+      setBusy(false);
     }
   }
 
@@ -76,7 +74,7 @@ export default function InstallDialog({
       >
         <img src="/app-icon-192.png?v=1" alt="" width={64} height={64} />
         <h2 id="install-title">Install HomeNetWatch</h2>
-        {button ? null : phone === "ios" ? (
+        {install ? null : phone === "ios" ? (
           <ol className="install-steps">
             <li>
               <span>
@@ -113,13 +111,13 @@ export default function InstallDialog({
             </li>
           </ol>
         )}
-        {asked && !install ? (
+        {!install && phone === "android" ? (
           <p className="install-note">
             Chrome&apos;s menu, not the one on this page. If it says <strong>Open HomeNetWatch</strong>, the app is
             already on this phone.
           </p>
         ) : null}
-        {button ? (
+        {install ? (
           <button className="btn btn-primary" type="button" onClick={() => void run()} disabled={busy}>
             {busy ? "Installing…" : "Install"}
           </button>

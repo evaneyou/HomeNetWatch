@@ -1,5 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { hasInstallBox, type Phone } from "../install";
+
+function MenuIcon() {
+  return (
+    <svg className="install-glyph install-glyph-dots" viewBox="0 0 24 24" role="img" aria-label="the three dots">
+      <circle cx="12" cy="5" r="1.6" />
+      <circle cx="12" cy="12" r="1.6" />
+      <circle cx="12" cy="19" r="1.6" />
+    </svg>
+  );
+}
 
 function ShareIcon() {
   return (
@@ -10,14 +20,11 @@ function ShareIcon() {
   );
 }
 
-// Chrome holds its install box back until someone has spent about 30 seconds on the site. After this long without it,
-// it is not coming (the app may be installed already), so the card shows the menu taps.
-const GIVE_UP_MS = 35_000;
-
 /**
  * Puts the dashboard on the phone's home screen. Where the browser has an install box, the card has one Install
- * button; tapped before the box is ready, it waits for it. An iPhone and Firefox on Android have no such box, so
- * they get the taps to make instead.
+ * button. Chrome decides when that box is ready (after about 30 seconds on the site, and never once the app is
+ * installed), so a tap before then shows the browser-menu taps at once: those work at any time. An iPhone and
+ * Firefox on Android have no such box and get the taps from the start.
  */
 export default function InstallDialog({
   phone,
@@ -29,9 +36,9 @@ export default function InstallDialog({
   onClose: () => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const [waiting, setWaiting] = useState(false);
-  const [gaveUp, setGaveUp] = useState(false);
-  const button = install !== null || (phone === "android" && hasInstallBox && !gaveUp);
+  // Install was tapped while the browser had no box to open.
+  const [asked, setAsked] = useState(false);
+  const button = install !== null || (phone === "android" && hasInstallBox && !asked);
   const cardRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -46,31 +53,15 @@ export default function InstallDialog({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const run = useCallback(async () => {
-    if (!install) return setWaiting(true);
-    setWaiting(false);
+  async function run() {
+    if (!install) return setAsked(true);
     setBusy(true);
     try {
       await install();
     } finally {
       onClose();
     }
-  }, [install, onClose]);
-
-  useEffect(() => {
-    if (!waiting) return;
-    if (install) {
-      // The browser opens its box only within a few seconds of a tap. Later than that, the button asks for another.
-      if (navigator.userActivation?.isActive) void run();
-      else setWaiting(false);
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setWaiting(false);
-      setGaveUp(true);
-    }, GIVE_UP_MS);
-    return () => window.clearTimeout(timer);
-  }, [waiting, install, run]);
+  }
 
   return (
     <div className="monitor-dialog-backdrop confirm-backdrop install-backdrop" onClick={onClose}>
@@ -106,18 +97,31 @@ export default function InstallDialog({
         ) : (
           <ol className="install-steps">
             <li>
-              <span>Open the browser menu</span>
+              <span>
+                In Chrome, tap <MenuIcon /> beside the address bar
+              </span>
             </li>
             <li>
               <span>
-                Tap <strong>Install app</strong> or <strong>Add to Home screen</strong>
+                Tap <strong>Add to Home screen</strong> or <strong>Install app</strong>
+              </span>
+            </li>
+            <li>
+              <span>
+                Tap <strong>Install</strong>
               </span>
             </li>
           </ol>
         )}
+        {asked && !install ? (
+          <p className="install-note">
+            Chrome&apos;s menu, not the one on this page. If it says <strong>Open HomeNetWatch</strong>, the app is
+            already on this phone.
+          </p>
+        ) : null}
         {button ? (
-          <button className="btn btn-primary" type="button" onClick={() => void run()} disabled={busy || waiting}>
-            {busy ? "Installing…" : waiting ? "Getting ready…" : "Install"}
+          <button className="btn btn-primary" type="button" onClick={() => void run()} disabled={busy}>
+            {busy ? "Installing…" : "Install"}
           </button>
         ) : null}
         <button className="btn" type="button" onClick={onClose} disabled={busy}>

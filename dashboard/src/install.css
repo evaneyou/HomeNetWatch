@@ -81,3 +81,16 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+
+.install-glyph-dots {
+  fill: var(--accent);
+  stroke: none;
+}
+
+.install-note {
+  margin: 0 0 0.4rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.4;
+  text-align: left;
+}

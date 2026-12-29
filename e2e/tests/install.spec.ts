@@ -9,25 +9,41 @@ function phone(name: string) {
 test.describe("on an Android phone", () => {
   test.use(phone("Pixel 7"));
 
-  test("signing in offers the install, and the button opens the browser's own box", async ({ page }) => {
+  function browserOffersInstall() {
+    const event = new Event("beforeinstallprompt", { cancelable: true });
+    Object.assign(event, {
+      prompt: async () => document.body.setAttribute("data-prompted", "yes"),
+      userChoice: Promise.resolve({ outcome: "accepted" }),
+    });
+    window.dispatchEvent(event);
+  }
+
+  test("the Install button opens the browser's own box", async ({ page }) => {
     await signIn(page, "viewer");
     const offer = page.getByRole("dialog", { name: "Install HomeNetWatch" });
-    // The button is there at once. Tapped before the browser's install box is ready, it waits for it.
-    await offer.getByRole("button", { name: "Install", exact: true }).click();
-    await expect(offer.getByRole("button", { name: "Getting ready…" })).toBeDisabled();
-    // Once the tap is too old to count, the browser refuses to open the box by itself, so the button asks for a new one.
-    await page.evaluate(() => {
-      Object.defineProperty(navigator, "userActivation", { value: { isActive: false } });
-      const event = new Event("beforeinstallprompt", { cancelable: true });
-      Object.assign(event, {
-        prompt: async () => document.body.setAttribute("data-prompted", "yes"),
-        userChoice: Promise.resolve({ outcome: "accepted" }),
-      });
-      window.dispatchEvent(event);
-    });
+    await expect(offer.getByRole("button", { name: "Install", exact: true })).toBeVisible();
+    // Chrome on Android sends its install event only to a site with a service worker.
+    await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.state)).toBe(
+      "activated",
+    );
+    await page.evaluate(browserOffersInstall);
     await offer.getByRole("button", { name: "Install", exact: true }).click();
     await expect(page.locator("body")).toHaveAttribute("data-prompted", "yes");
     await expect(offer).toHaveCount(0);
+  });
+
+  test("tapped before the browser's box is ready, Install shows the menu taps at once", async ({ page }) => {
+    await signIn(page, "viewer");
+    const offer = page.getByRole("dialog", { name: "Install HomeNetWatch" });
+    await offer.getByRole("button", { name: "Install", exact: true }).click();
+    // No waiting: the taps that always work are there straight away.
+    await expect(offer.getByText("Add to Home screen")).toBeVisible({ timeout: 1000 });
+    await expect(offer.getByText("already on this phone")).toBeVisible();
+    await expect(offer.getByRole("button", { name: "Install", exact: true })).toHaveCount(0);
+    // If the browser's box turns up while the card is open, the button comes back and works.
+    await page.evaluate(browserOffersInstall);
+    await offer.getByRole("button", { name: "Install", exact: true }).click();
+    await expect(page.locator("body")).toHaveAttribute("data-prompted", "yes");
   });
 });
 

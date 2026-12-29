@@ -5,7 +5,7 @@ test("a wrong password is refused and keeps the sign-in form", async ({ page }) 
   await page.goto("/");
   await page.locator("#username").fill(USERS.admin.username);
   await page.locator("#password").fill("not-the-password");
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByText(/invalid credentials/i)).toBeVisible();
   await expect(page.locator("#password")).toBeVisible();
 });

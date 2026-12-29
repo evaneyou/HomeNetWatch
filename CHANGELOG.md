@@ -12,6 +12,9 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
 
 ### Added
 
+- **Passkey sign-in:** the sign-in page has a **Sign in with a passkey** button, so the admin can use a face,
+  fingerprint or device PIN instead of the password and the emailed code. Add, name and remove passkeys under
+  **Settings → Passkeys**; adding one asks for the password and tells the owner on Telegram. The password still works.
 - **Email verification for the admin sign-in:** with a Resend API key, a sender and the admin's address in
   `.env`, the right password is no longer enough. The server emails a 6-digit code (10 minutes, 5 tries, single
   use) and the sign-in finishes only with it. If the email service fails the code goes to the owner's Telegram

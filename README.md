@@ -56,6 +56,8 @@ problem starts: DNS, TCP, TLS, the server's first byte, the measurement tunnel, 
   tunnel with automatic stale-handshake recovery.
 - **Retention built in.** Raw results for 60 days, hourly averages up to 12 months, daily averages
   up to 2 years.
+- **Passkey sign-in.** The admin can sign in with a face, fingerprint or device PIN instead of the password and
+  emailed code. Add one per device under **Settings → Passkeys**.
 - **Three roles.** `admin` can change settings, run scans and approve devices; `viewer` is read-only;
   `guest` is the public read-only demo: identifying fields (home and LAN addresses, city, device and wireless
   names) are replaced with `#` on the server and shown blurred, and the session ends after 3 minutes idle. The **Open live dashboard** button on

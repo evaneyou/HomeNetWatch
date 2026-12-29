@@ -11,7 +11,7 @@ export async function signIn(page: Page, who: keyof typeof USERS): Promise<void>
   await page.goto("/");
   await page.locator("#username").fill(USERS[who].username);
   await page.locator("#password").fill(USERS[who].password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.locator("main.main")).toBeVisible();
 }
 

@@ -7,7 +7,7 @@ import { GuestGate, useGuestIdle } from "./guestGate";
 import OverviewPage from "./pages/OverviewPage";
 import AppFooter from "./components/AppFooter";
 import InstallDialog from "./components/InstallDialog";
-import { installPhone, quietInstallOffer, shouldOfferInstall } from "./install";
+import { hasInstallBox, installPhone, quietInstallOffer, shouldOfferInstall, useInstallPrompt } from "./install";
 import {
   addPasskey,
   deviceName,
@@ -550,10 +550,16 @@ function Shell({
   const menuRef = useRef<HTMLDivElement>(null);
   // A guest is a passing visitor with a 3-minute session, so only the household is offered the app.
   const phone = role === "guest" ? null : installPhone();
-  const [installOpen, setInstallOpen] = useState(() => justSignedIn && phone !== null && shouldOfferInstall());
+  const install = useInstallPrompt();
+  const [installAsk, setInstallAsk] = useState<"sign-in" | "menu" | null>(() =>
+    justSignedIn && phone !== null && shouldOfferInstall() ? "sign-in" : null,
+  );
+  // Where the browser has its own install box, the offer after sign-in waits until that is ready, so it is always
+  // one tap. It never becomes ready once the app is installed, and then nothing is offered.
+  const showInstall = installAsk === "menu" || (installAsk === "sign-in" && (install !== null || phone === "ios" || !hasInstallBox));
   const closeInstall = useCallback(() => {
     quietInstallOffer();
-    setInstallOpen(false);
+    setInstallAsk(null);
   }, []);
   const links = [
     { to: "/airwaves", label: "Airwaves", icon: "airwaves" as const },
@@ -692,7 +698,8 @@ function Shell({
                   role="menuitem"
                   onClick={() => {
                     setMenuOpen(false);
-                    setInstallOpen(true);
+                    if (install) void install();
+                    else setInstallAsk("menu");
                   }}
                 >
                   <MenuIcon name="install" />
@@ -762,7 +769,7 @@ function Shell({
         </Suspense>
       </main>
       <AppFooter />
-      {phone && installOpen ? <InstallDialog phone={phone} onClose={closeInstall} /> : null}
+      {phone && showInstall ? <InstallDialog phone={phone} install={install} onClose={closeInstall} /> : null}
       </div>
     </GuestGate>
   );

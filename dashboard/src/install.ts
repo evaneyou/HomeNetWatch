@@ -8,7 +8,7 @@ interface InstallPromptEvent extends Event {
 
 export type Phone = "android" | "ios";
 
-const QUIET_KEY = "hnw-install-quiet-until";
+const QUIET_KEY = "hnw-install-later-until";
 const QUIET_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** The phone or tablet this browser runs on, or null where the app cannot be added to a home screen. */
@@ -54,7 +54,11 @@ export function shouldOfferInstall(): boolean {
   }
 }
 
-// Chrome fires its event once per page load, often before anyone has signed in, so it is caught here and kept.
+/** Chrome, Edge, Samsung Internet and the like can open an install box from a button. Firefox and iOS cannot. */
+export const hasInstallBox = "onbeforeinstallprompt" in window;
+
+// Chrome fires its event once per page load, so it is caught here and kept. On a first visit it comes only after a tap
+// and about 30 seconds on the site; from then on it comes as the page opens, before anyone has signed in.
 let kept: InstallPromptEvent | null = null;
 const listeners = new Set<() => void>();
 

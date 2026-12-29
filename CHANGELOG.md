@@ -27,8 +27,8 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
   password. Setting it signs out every session, tells the owner on Telegram, and the new password survives a
   re-seed. The link is built from `PUBLIC_URL`, never from the request's Host header.
 - **Install the dashboard as a phone app:** after an admin or viewer signs in on a phone, the dashboard offers to go
-  on the home screen, where it opens full screen with its own icon. Android gets an Install button; an iPhone gets
-  the taps to make, because iOS does not let a page do it. "Not now" keeps the offer quiet for 30 days, and
+  on the home screen, where it opens full screen with its own icon. Android gets a one-tap Install button as soon as
+  Chrome allows it; an iPhone gets the taps to make, because iOS does not let a page do it. "Not now" keeps the offer quiet for 30 days, and
   **Install app** stays in the menu.
 
 ### Changed

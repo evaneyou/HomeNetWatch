@@ -12,8 +12,9 @@ test.describe("on an Android phone", () => {
   test("signing in offers the install, and the button opens the browser's own box", async ({ page }) => {
     await signIn(page, "viewer");
     const offer = page.getByRole("dialog", { name: "Install HomeNetWatch" });
-    // Until the browser offers its install box, the card lists the taps instead.
-    await expect(offer.getByText("Open the browser menu")).toBeVisible();
+    // Nothing shows until the browser's install box is ready, so the offer is always one tap.
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(offer).toHaveCount(0);
 
     await page.evaluate(() => {
       const event = new Event("beforeinstallprompt", { cancelable: true });

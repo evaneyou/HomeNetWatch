@@ -64,9 +64,9 @@ changes, and the server sends identifying fields as `#` marks, which the dashboa
 
 `public/manifest.webmanifest` and the `app-icon-*` files make the dashboard installable from the browser, with no app
 store and no service worker, so it always needs a connection. `src/install.ts` detects the phone and keeps Chrome's
-install event; `src/components/InstallDialog.tsx` is the offer shown after an admin or viewer signs in, and from
-**Install app** in the menu. On Android the offer waits until Chrome's install box is ready, so it is one tap.
-Raise the `?v=` on an icon's address when the picture changes.
+install event; `src/components/InstallDialog.tsx` is the offer shown to an admin or viewer, and from
+**Install app** in the menu. On Android the card has an Install button at once; tapped before Chrome's install box is
+ready (about 30 seconds on a first visit), it waits for it. Raise the `?v=` on an icon's address when the picture changes.
 
 ## Layout
 

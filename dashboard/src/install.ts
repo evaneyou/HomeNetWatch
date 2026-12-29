@@ -35,16 +35,16 @@ export function installPhone(): Phone | null {
   return runsAsApp() ? null : phoneBrowser();
 }
 
-/** Keep the offer after sign-in quiet for 30 days. The menu entry stays. */
+/** Keep the offer quiet for 30 days. The menu entry stays. */
 export function quietInstallOffer() {
   try {
     window.localStorage.setItem(QUIET_KEY, String(Date.now() + QUIET_MS));
   } catch {
-    // Private mode can refuse storage: the offer comes back at the next sign-in.
+    // Private mode can refuse storage: the offer comes back at the next visit.
   }
 }
 
-/** Whether to offer the install right after a sign-in. */
+/** Whether to offer the install when a signed-in phone opens the dashboard. */
 export function shouldOfferInstall(): boolean {
   if (!installPhone()) return false;
   try {

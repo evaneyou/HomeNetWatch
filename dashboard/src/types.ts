@@ -94,6 +94,8 @@ export type RfAlert = {
   text: string;
   observed_at: string;
   severity?: "info" | "warning" | "critical";
+  /** An attack on an access point that is not trusted: rated info whatever its type. */
+  other_network?: boolean;
 };
 
 export type RfOverview = {

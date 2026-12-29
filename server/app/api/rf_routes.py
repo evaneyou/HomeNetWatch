@@ -85,8 +85,34 @@ _WARNING_ALERTS = {
 }
 
 
-def rf_alert_severity(alert_type: str) -> str:
+# Alerts about something done to the access point they name. On an access point that is
+# not on the agent's trusted list that is somebody else's network, so it is shown as info.
+# Alerts that name the offender (a copy of a network, a rogue device) are left out on
+# purpose: an impostor is never on the trusted list, and it must keep its rating.
+_TARGETED_ALERTS = {
+    "DEAUTHFLOOD",
+    "DISCONFLOOD",
+    "AUTHFLOOD",
+    "BSSIDSPOOF",
+    "BSSTIMESTAMP",
+    "CRYPTODROP",
+    "WPSBRUTE",
+    "WPA3DOWNGRADE",
+}
+
+
+def rf_alert_on_other_network(alert_type: str, bssid: str, trusted: set[str]) -> bool:
+    """True when the alert is an attack on an access point that is not one of the owner's."""
     kind = (alert_type or "").strip().upper()
+    mac = (bssid or "").strip().lower()
+    return kind in _TARGETED_ALERTS and bool(mac) and mac not in trusted
+
+
+def rf_alert_severity(alert_type: str, bssid: str = "", trusted: Optional[set[str]] = None) -> str:
+    """Rate an alert by its type. With `trusted` given, an attack on someone else's access point is info."""
+    kind = (alert_type or "").strip().upper()
+    if trusted is not None and rf_alert_on_other_network(kind, bssid, trusted):
+        return "info"
     if kind in _CRITICAL_ALERTS:
         return "critical"
     if kind in _WARNING_ALERTS:
@@ -218,7 +244,7 @@ def post_wifi_scans(
     return {"stored": stored}
 
 
-def _trusted_set(db: Session, monitor_id: UUID) -> set[str]:
+def trusted_bssids(db: Session, monitor_id: UUID) -> set[str]:
     rows = db.scalars(
         select(ApInventory.bssid).where(ApInventory.monitor_id == monitor_id, ApInventory.trusted.is_(True))
     ).all()
@@ -229,7 +255,7 @@ def _open_airwave_issue(db: Session, monitor: Monitor, alert_type: str, bssid: s
     sev = rf_alert_severity(alert_type)
     if sev == "info":
         return
-    if not bssid or bssid.lower() not in _trusted_set(db, monitor.id):
+    if not bssid or bssid.lower() not in trusted_bssids(db, monitor.id):
         return
     title = f"Airwave {alert_type} on {bssid.lower()}"[:255]
     existing = db.scalar(
@@ -302,7 +328,7 @@ def post_rf_capture(
         record, created = _remember(db, monitor.id, bssid, captured)
         note_new_ap(db, monitor, record, ap.ssid, created, captured)
     db.flush()
-    trusted = _trusted_set(db, monitor.id)
+    trusted = trusted_bssids(db, monitor.id)
     for client in body.clients:
         bssid = client.bssid.lower()
         if bssid not in trusted:
@@ -652,24 +678,26 @@ def _airwave_mode(db: Session, monitor_id: UUID) -> str:
     return row.airwave_mode
 
 
-def _alert_out(row: RfAlert) -> RfAlertOut:
+def _alert_out(row: RfAlert, trusted: set[str]) -> RfAlertOut:
     return RfAlertOut(
         alert_type=row.alert_type,
         bssid=row.bssid,
         text=row.text,
         observed_at=row.observed_at,
-        severity=rf_alert_severity(row.alert_type),
+        severity=rf_alert_severity(row.alert_type, row.bssid, trusted),
+        other_network=rf_alert_on_other_network(row.alert_type, row.bssid, trusted),
     )
 
 
 def _recent_alerts(db: Session, monitor_id: UUID, start: datetime, limit: int = 8) -> list[RfAlertOut]:
+    trusted = trusted_bssids(db, monitor_id)
     rows = db.scalars(
         select(RfAlert)
         .where(RfAlert.monitor_id == monitor_id, RfAlert.observed_at >= start)
         .order_by(RfAlert.observed_at.desc())
         .limit(limit)
     ).all()
-    return [_alert_out(row) for row in rows]
+    return [_alert_out(row, trusted) for row in rows]
 
 
 def _list_alerts(
@@ -687,11 +715,11 @@ def _list_alerts(
     if alert_type:
         query = query.where(func.upper(RfAlert.alert_type) == alert_type.strip().upper())
     rows = db.scalars(query.order_by(RfAlert.observed_at.desc()).limit(max(limit * 4, 200))).all()
-    trusted_set = _trusted_set(db, monitor_id) if trusted is not None else set()
+    trusted_set = trusted_bssids(db, monitor_id)
     needle = (q or "").strip().lower()
     found: list[RfAlertOut] = []
     for row in rows:
-        item = _alert_out(row)
+        item = _alert_out(row, trusted_set)
         if severity and item.severity != severity:
             continue
         if trusted is True and row.bssid.lower() not in trusted_set:
@@ -739,7 +767,7 @@ def rf_clients(
     range_key: str = Query("1h", alias="range", pattern=_RANGES),
 ) -> list[RfClientOut]:
     _monitor_or_404(db, agent_id)
-    trusted = _trusted_set(db, agent_id)
+    trusted = trusted_bssids(db, agent_id)
     rows = db.scalars(
         select(RfClient)
         .where(RfClient.monitor_id == agent_id, RfClient.observed_at >= range_start(range_key))

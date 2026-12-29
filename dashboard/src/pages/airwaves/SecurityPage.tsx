@@ -332,6 +332,11 @@ function AlertRow({ alert }: { alert: RfAlert }) {
         <b>
           {alert.alert_type}
           {label !== alert.alert_type ? <span className="aw-sec-label"> · {label}</span> : null}
+          {alert.other_network ? (
+            <span className="aw-sec-label" title="Not one of your trusted access points, so it is rated info.">
+              {" · another network"}
+            </span>
+          ) : null}
         </b>
         <small>
           {alert.bssid ? (

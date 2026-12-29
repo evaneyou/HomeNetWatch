@@ -20,7 +20,6 @@ import threading
 import time
 from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from starlette.concurrency import run_in_threadpool
@@ -137,33 +136,51 @@ def _hashed(text: str) -> str:
 
 
 _KNOWN_TTL_SECONDS = 60.0
-_KNOWN_SSID_DAYS = 30
 _KNOWN_MAX_NAMES = 5000
 _known_cache: tuple[float, Known] = (float("-inf"), Known())
 _known_lock = threading.Lock()
+# Held while the names are read. A guest page sends many requests at once; without this each of them read the scans.
+_known_refresh = threading.Lock()
+# Every network name ever scanned, found by jumping from one to the next through ix_wifi_observations_ssid. Plain
+# DISTINCT reads the whole table (3.6 seconds on 6.9 million rows). Postgres 16 does not make these jumps itself.
+_SCANNED_NAMES_SQL = """
+WITH RECURSIVE names AS (
+    (SELECT ssid FROM wifi_observations ORDER BY ssid LIMIT 1)
+    UNION ALL
+    SELECT (SELECT w.ssid FROM wifi_observations w WHERE w.ssid > names.ssid ORDER BY w.ssid LIMIT 1)
+    FROM names WHERE names.ssid IS NOT NULL
+)
+SELECT ssid FROM names WHERE ssid IS NOT NULL LIMIT :max_names
+"""
 
 
 def known_identifiers() -> Known:
     """Names and addresses to find in a guest's text, read from the database at most once a minute."""
+    found = _fresh_known()
+    if found is not None:
+        return found
+    with _known_refresh:
+        return _fresh_known() or _read_known()
+
+
+def _fresh_known() -> Known | None:
+    with _known_lock:
+        read_at, found = _known_cache
+    return found if time.monotonic() - read_at < _KNOWN_TTL_SECONDS else None
+
+
+def _read_known() -> Known:
     global _known_cache
     now = time.monotonic()
-    with _known_lock:
-        if now - _known_cache[0] < _KNOWN_TTL_SECONDS:
-            return _known_cache[1]
-    from sqlalchemy import select
+    from sqlalchemy import select, text
 
     from app.db import SessionLocal
-    from app.models import ApInventory, Monitor, WifiObservation
+    from app.models import ApInventory, Monitor
 
     names: set[str] = set()
     addresses: set[str] = set()
-    since = datetime.now(timezone.utc) - timedelta(days=_KNOWN_SSID_DAYS)
     with SessionLocal() as db:
-        names.update(
-            db.scalars(
-                select(WifiObservation.ssid).where(WifiObservation.scanned_at >= since).distinct().limit(_KNOWN_MAX_NAMES)
-            ).all()
-        )
+        names.update(db.scalars(text(_SCANNED_NAMES_SQL), {"max_names": _KNOWN_MAX_NAMES}).all())
         for row in db.execute(select(Monitor.link_ssid, Monitor.location_label, Monitor.public_ip, Monitor.lan_ip)).all():
             names.update(item for item in (row.link_ssid, row.location_label) if item)
             addresses.update(item for item in (row.public_ip, row.lan_ip) if item)

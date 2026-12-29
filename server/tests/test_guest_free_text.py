@@ -83,3 +83,28 @@ def test_guest_issue_titles_and_logs_hide_wifi_names_and_bssids(client: TestClie
     # The sentence is still there, with the names hidden.
     titles = [item["title"] for item in guest.get("/api/v1/issues").json() if "evil twin" in item["title"]]
     assert titles and all(title.startswith("Possible evil twin ") for title in titles)
+
+
+def test_requests_that_arrive_together_read_the_known_names_once(monkeypatch):
+    import threading
+    import time
+
+    reads = []
+
+    def slow_read():
+        reads.append(1)
+        time.sleep(0.2)
+        found = Known(addresses=frozenset({"203.0.113.40"}))
+        monkeypatch.setattr(redact_module, "_known_cache", (time.monotonic(), found))
+        return found
+
+    monkeypatch.setattr(redact_module, "_known_cache", (float("-inf"), Known()))
+    monkeypatch.setattr(redact_module, "_read_known", slow_read)
+    seen = []
+    threads = [threading.Thread(target=lambda: seen.append(redact_module.known_identifiers())) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(reads) == 1
+    assert len(seen) == 8 and all("203.0.113.40" in known.addresses for known in seen)

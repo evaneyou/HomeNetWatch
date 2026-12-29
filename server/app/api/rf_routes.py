@@ -759,6 +759,22 @@ def rf_alerts(
     )
 
 
+def _latest_name(db: Session, monitor_id: UUID, bssid: str) -> str:
+    return (
+        db.scalar(
+            select(WifiObservation.ssid)
+            .where(
+                WifiObservation.monitor_id == monitor_id,
+                WifiObservation.bssid == bssid,
+                WifiObservation.ssid != "",
+            )
+            .order_by(WifiObservation.scanned_at.desc())
+            .limit(1)
+        )
+        or ""
+    )
+
+
 @router.get("/rf/clients", response_model=list[RfClientOut])
 def rf_clients(
     db: Annotated[Session, Depends(get_db)],
@@ -774,19 +790,9 @@ def rf_clients(
         .order_by(RfClient.observed_at)
     ).all()
     bssids = {row.bssid.lower() for row in rows}
-    networks: dict[str, str] = {}
-    if bssids:
-        named = db.execute(
-            select(WifiObservation.bssid, WifiObservation.ssid)
-            .where(
-                WifiObservation.monitor_id == agent_id,
-                WifiObservation.bssid.in_(bssids),
-                WifiObservation.ssid != "",
-            )
-            .distinct(WifiObservation.bssid)
-            .order_by(WifiObservation.bssid, WifiObservation.scanned_at.desc())
-        ).all()
-        networks = {bssid.lower(): ssid for bssid, ssid in named}
+    # One short step back from the newest scan for each access point. Asking for all of them in one
+    # DISTINCT ON read every scan ever stored.
+    networks = {bssid: _latest_name(db, agent_id, bssid) for bssid in bssids if bssid in trusted}
     grouped: dict[str, list[RfClient]] = {}
     for row in rows:
         if row.bssid.lower() not in trusted:

@@ -46,6 +46,13 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
 
 ### Fixed
 
+- **Daily clean-up held a processor core for over 14 minutes:** averaging one day of old Wi-Fi scans compared every
+  loaded row with every delete. It now takes seconds, with the same result.
+- **A guest's page could read the whole Wi-Fi scan table many times at once:** the names to hide were read again by
+  every request that arrived together, each holding a database connection. One request now reads them, through a new
+  index, and the others wait for it. Names from all kept scans are hidden, not only the last 30 days.
+- **Airwaves clients:** the page no longer reads every stored scan to name the access points.
+
 - **Deleting a remote agent that had an issue on record failed with a server error:** the code that closes the
   agent's open issues used a name it never imported. Found by the new lint check; a test now covers it.
 - **The sign-in code box vanished on a phone:** switching to the mail app to read the code often made the

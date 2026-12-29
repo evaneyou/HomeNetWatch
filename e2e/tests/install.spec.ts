@@ -12,11 +12,12 @@ test.describe("on an Android phone", () => {
   test("signing in offers the install, and the button opens the browser's own box", async ({ page }) => {
     await signIn(page, "viewer");
     const offer = page.getByRole("dialog", { name: "Install HomeNetWatch" });
-    // Nothing shows until the browser's install box is ready, so the offer is always one tap.
-    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    await expect(offer).toHaveCount(0);
-
+    // The button is there at once. Tapped before the browser's install box is ready, it waits for it.
+    await offer.getByRole("button", { name: "Install", exact: true }).click();
+    await expect(offer.getByRole("button", { name: "Getting ready…" })).toBeDisabled();
+    // Once the tap is too old to count, the browser refuses to open the box by itself, so the button asks for a new one.
     await page.evaluate(() => {
+      Object.defineProperty(navigator, "userActivation", { value: { isActive: false } });
       const event = new Event("beforeinstallprompt", { cancelable: true });
       Object.assign(event, {
         prompt: async () => document.body.setAttribute("data-prompted", "yes"),

@@ -7,7 +7,7 @@ import { GuestGate, useGuestIdle } from "./guestGate";
 import OverviewPage from "./pages/OverviewPage";
 import AppFooter from "./components/AppFooter";
 import InstallDialog from "./components/InstallDialog";
-import { hasInstallBox, installPhone, quietInstallOffer, shouldOfferInstall, useInstallPrompt } from "./install";
+import { installPhone, quietInstallOffer, shouldOfferInstall, useInstallPrompt } from "./install";
 import {
   addPasskey,
   deviceName,
@@ -532,15 +532,7 @@ function MenuIcon({ name }: { name: "airwaves" | "issues" | "server" | "settings
   );
 }
 
-function Shell({
-  role,
-  justSignedIn,
-  onLogout,
-}: {
-  role: User["role"];
-  justSignedIn: boolean;
-  onLogout: () => void;
-}) {
+function Shell({ role, onLogout }: { role: User["role"]; onLogout: () => void }) {
   const loc = useLocation();
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -551,15 +543,10 @@ function Shell({
   // A guest is a passing visitor with a 3-minute session, so only the household is offered the app.
   const phone = role === "guest" ? null : installPhone();
   const install = useInstallPrompt();
-  const [installAsk, setInstallAsk] = useState<"sign-in" | "menu" | null>(() =>
-    justSignedIn && phone !== null && shouldOfferInstall() ? "sign-in" : null,
-  );
-  // Where the browser has its own install box, the offer after sign-in waits until that is ready, so it is always
-  // one tap. It never becomes ready once the app is installed, and then nothing is offered.
-  const showInstall = installAsk === "menu" || (installAsk === "sign-in" && (install !== null || phone === "ios" || !hasInstallBox));
+  const [installOpen, setInstallOpen] = useState(() => phone !== null && shouldOfferInstall());
   const closeInstall = useCallback(() => {
     quietInstallOffer();
-    setInstallAsk(null);
+    setInstallOpen(false);
   }, []);
   const links = [
     { to: "/airwaves", label: "Airwaves", icon: "airwaves" as const },
@@ -699,7 +686,7 @@ function Shell({
                   onClick={() => {
                     setMenuOpen(false);
                     if (install) void install();
-                    else setInstallAsk("menu");
+                    else setInstallOpen(true);
                   }}
                 >
                   <MenuIcon name="install" />
@@ -769,7 +756,7 @@ function Shell({
         </Suspense>
       </main>
       <AppFooter />
-      {phone && showInstall ? <InstallDialog phone={phone} install={install} onClose={closeInstall} /> : null}
+      {phone && installOpen ? <InstallDialog phone={phone} install={install} onClose={closeInstall} /> : null}
       </div>
     </GuestGate>
   );
@@ -777,7 +764,6 @@ function Shell({
 
 export default function App() {
   const qc = useQueryClient();
-  const [justSignedIn, setJustSignedIn] = useState(false);
   const me = useQuery({
     queryKey: ["me"],
     queryFn: () => api.me() as Promise<User>,
@@ -811,7 +797,6 @@ export default function App() {
     return (
       <Login
         onSuccess={() => {
-          setJustSignedIn(true);
           void qc.invalidateQueries({ queryKey: ["me"] });
         }}
       />
@@ -821,7 +806,6 @@ export default function App() {
   return (
     <Shell
       role={me.data.role}
-      justSignedIn={justSignedIn}
       onLogout={() => {
         void api.logout().finally(() => {
           qc.setQueryData(["me"], null);

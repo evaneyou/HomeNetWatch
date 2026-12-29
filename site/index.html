@@ -3,19 +3,19 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>HomeNetWatch | Enterprise infrastructure principles, built for my house</title>
+    <title>HomeNetWatch | A monitoring system for my home network</title>
     <meta
       name="description"
-      content="HomeNetWatch watches a real home network with the principles of a corporate one: sensors, encrypted tunnels, BGP path correlation, wireless intrusion detection, and a hardened server. Coding agents built it from thirty years of written institutional knowledge."
+      content="How HomeNetWatch works: a Raspberry Pi and an NVIDIA Shield test my home network, and a server I run works out where a problem starts. Live guest dashboard and full source."
     />
     <meta name="theme-color" content="#05070c" />
     <meta name="color-scheme" content="dark" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="HomeNetWatch" />
-    <meta property="og:title" content="HomeNetWatch: enterprise infrastructure principles, built for my house" />
+    <meta property="og:title" content="HomeNetWatch: a monitoring system for my home network" />
     <meta
       property="og:description"
-      content="Thirty years of managing enterprise infrastructure, written down as operating rules. Coding agents built this platform from that institutional knowledge, and it runs on a real home network."
+      content="A Raspberry Pi and an NVIDIA Shield test my home network, and a server I run works out where a problem starts. Open the live dashboard or read the source."
     />
     <meta property="og:image" content="https://live.homenetwatch.com/welcome/homenetwatch.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="icon.png?v=2" />
@@ -58,22 +58,23 @@
           <img src="homenetwatch.png?v=2" alt="HomeNetWatch" width="139" height="34" />
         </a>
         <nav class="nav-links" aria-label="Sections">
-          <a href="#layers">Layers</a>
-          <a href="#features">Platform</a>
+          <a href="#layers">How it works</a>
+          <a href="#features">What it does</a>
           <a href="#security">Security</a>
-          <a href="#about-author">Author</a>
-          <a class="btn-live" href="https://live.homenetwatch.com/welcome/enter.html">Live system</a>
+          <a href="#lessons">What broke</a>
+          <a href="#about-author">About</a>
+          <a class="btn-live" href="https://live.homenetwatch.com/welcome/enter.html">Live dashboard</a>
         </nav>
       </header>
 
       <main id="main">
         <section class="wrap hero">
-          <span class="status-pill mono"><i class="dot" aria-hidden="true"></i> v1.0 in production</span>
-          <h1>Enterprise infrastructure principles. <span class="teal">Built for my house.</span></h1>
+          <span class="status-pill mono"><i class="dot" aria-hidden="true"></i> v1.0, running at my house</span>
+          <h1>A monitoring system <span class="teal">for my home network.</span></h1>
           <p class="lead">
-            Thirty years of managing enterprise infrastructure, written down as operating rules. Coding agents built
-            this platform from that institutional knowledge, and it runs on a real home network with the same
-            principles a corporate network is held to.
+            A Raspberry Pi and an NVIDIA Shield in my house test the network all day and send the results to a server I
+            run. The server works out where a problem starts: the Wi-Fi, the wiring, the internet provider or the
+            tunnel. I designed it and wrote the rules, and AI coding agents wrote the code.
           </p>
           <div class="cta-row">
             <a class="cta primary" href="https://live.homenetwatch.com/welcome/enter.html">Open live dashboard</a>
@@ -89,98 +90,96 @@
           <div class="tabs" role="tablist" aria-label="System layers">
             <button type="button" class="node-btn active" role="tab" id="tab-edge" aria-selected="true" aria-controls="panel-edge" data-node="edge">
               <span class="node-tag">01 &middot; HARDWARE</span>
-              <b>Home edge sensors</b>
-              <span class="node-sub">Dual-NIC Raspberry Pi and Shield Wi-Fi agents, Kismet WIDS, Rust UDP generator.</span>
+              <b>Sensors in the house</b>
+              <span class="node-sub">A Raspberry Pi on Ethernet and Wi-Fi, plus an NVIDIA Shield on Wi-Fi.</span>
             </button>
             <button type="button" class="node-btn" role="tab" id="tab-tunnel" aria-selected="false" aria-controls="panel-tunnel" data-node="tunnel" tabindex="-1">
-              <span class="node-tag">02 &middot; SECURITY</span>
-              <b>Dual WireGuard tunnels</b>
-              <span class="node-sub">Ed25519 enrollment, pinned TLS, self-healing wg0/wg1 with a split access plane.</span>
+              <span class="node-tag">02 &middot; NETWORK</span>
+              <b>Two WireGuard tunnels</b>
+              <span class="node-sub">One per link, so a fault on Wi-Fi never hides behind a healthy wired link.</span>
             </button>
             <button type="button" class="node-btn" role="tab" id="tab-core" aria-selected="false" aria-controls="panel-core" data-node="core" tabindex="-1">
               <span class="node-tag">03 &middot; BACKEND</span>
-              <b>Correlation engine</b>
-              <span class="node-sub">FastAPI and PostgreSQL separating ISP drops, tunnel staleness, and bandwidth collapse.</span>
+              <b>Server and alerts</b>
+              <span class="node-sub">FastAPI and PostgreSQL. One fault should send one alert that names the cause.</span>
             </button>
             <button type="button" class="node-btn" role="tab" id="tab-ai" aria-selected="false" aria-controls="panel-ai" data-node="ai" tabindex="-1">
               <span class="node-tag">04 &middot; METHOD</span>
-              <b>Knowledge, then AI coding</b>
-              <span class="node-sub">SPEC.md, house rules, tests, and review before anything reaches production.</span>
+              <b>How I built it with AI</b>
+              <span class="node-sub">A written spec and house rules first, then coding agents, tests and pull requests.</span>
             </button>
           </div>
 
           <div aria-live="polite">
             <article class="inspector-card" id="panel-edge" role="tabpanel" aria-labelledby="tab-edge" data-panel="edge">
               <div class="inspector-head">
-                <div class="mono teal">01 / EDGE HARDWARE</div>
-                <h3>Raspberry Pi and Android TV sensors on a real home network</h3>
+                <div class="mono teal">01 / HARDWARE</div>
+                <h3>A Raspberry Pi and an Android TV box do the testing</h3>
               </div>
               <div class="inspector-body">
                 <p>
-                  A Raspberry Pi measures both Wired Ethernet and Wi-Fi at the same time: HTTP and ICMP path checks,
-                  LibreSpeed throughput tests, Kismet wireless intrusion detection, on-demand LAN scans, and a custom
-                  Rust real-time UDP stream generator (Voice G.711 A-law/&micro;-law and Video). An NVIDIA Shield
-                  Android TV agent adds QR-onboarded Wi-Fi voice and throughput telemetry from the living room.
+                  The Pi is connected by Ethernet and Wi-Fi at the same time, so the two can be compared minute by minute. It
+                  runs HTTP and ping checks, path traces, speed tests and simulated voice and video calls, and a
+                  second Wi-Fi radio listens to the airwaves with Kismet. The Shield is still my media player. It also
+                  runs a small Kotlin app that tests voice, video and speed over Wi-Fi.
                 </p>
                 <div class="tradeoff-box">
-                  <strong>Architectural trade-off</strong>
+                  <strong>Trade-off</strong>
                   <span>
-                    Heavy tests run spaced in a serialized queue, not as parallel streams that would peg the Pi's CPU,
-                    saturate the residential uplink, and create the very lag being measured.
+                    Heavy tests wait in a queue and run one at a time. Results arrive more slowly, but the tests don't fill
+                    the line and cause the lag they are trying to measure.
                   </span>
                 </div>
                 <div class="proof-links">
-                  <a href="https://live.homenetwatch.com/welcome/enter.html">Inspect live sensor</a>
+                  <a href="https://live.homenetwatch.com/welcome/enter.html">See the sensors live</a>
                   <a href="https://github.com/evaneyou/homenetwatch/blob/main/monitor/README.md" target="_blank" rel="noopener">Agent README &nearr;</a>
-                  <a href="https://github.com/evaneyou/RTN_PackGen" target="_blank" rel="noopener">Rust RTNP repo &nearr;</a>
+                  <a href="https://github.com/evaneyou/RTN_PackGen" target="_blank" rel="noopener">Rust traffic generator &nearr;</a>
                 </div>
               </div>
             </article>
 
             <article class="inspector-card" id="panel-tunnel" role="tabpanel" aria-labelledby="tab-tunnel" data-panel="tunnel" hidden>
               <div class="inspector-head">
-                <div class="mono teal">02 / SECURITY AND NETWORKING</div>
-                <h3>Access plane and measurement tunnels, kept apart</h3>
+                <div class="mono teal">02 / NETWORK</div>
+                <h3>Is the internet down, or only the tunnel?</h3>
               </div>
               <div class="inspector-body">
                 <p>
-                  Devices enroll with Ed25519 signatures and pin the server's TLS certificate. Wired
-                  (<code>wg0</code>) and Wi-Fi (<code>wg1</code>) each maintain an isolated WireGuard tunnel. When an
-                  ISP blip leaves a stale route pin, the agent detects that public web works while the tunnel peer is
-                  unreachable and self-heals within 60 seconds.
+                  Wired (<code>wg0</code>) and Wi-Fi (<code>wg1</code>) each have their own WireGuard tunnel to the server.
+                  After a short provider outage a tunnel can stay stuck on an old route while the internet itself is
+                  fine. The Pi checks each tunnel about every 30 seconds and restarts it after two misses.
                 </p>
                 <div class="tradeoff-box">
-                  <strong>Why it matters</strong>
+                  <strong>Why they are separate</strong>
                   <span>
-                    Separating public web checks from WireGuard tunnel checks prevents false "Wi-Fi Down" alarms when
-                    only a measurement tunnel dropped. HSTS, a strict CSP, and server-side RBAC protect the public
-                    guest demo.
+                    Web checks go straight to the internet and path checks go through the tunnel. When only the path checks
+                    fail, the alert says the tunnel is down and leaves the Wi-Fi out of it.
                   </span>
                 </div>
                 <div class="proof-links">
                   <a href="https://github.com/evaneyou/homenetwatch/blob/main/SECURITY.md" target="_blank" rel="noopener">Security policy &nearr;</a>
-                  <a href="https://github.com/evaneyou/homenetwatch/blob/main/docs/deploy.md#security-headers" target="_blank" rel="noopener">Security headers and deploy &nearr;</a>
+                  <a href="https://github.com/evaneyou/homenetwatch/blob/main/docs/deploy.md" target="_blank" rel="noopener">Deployment guide &nearr;</a>
                 </div>
               </div>
             </article>
 
             <article class="inspector-card" id="panel-core" role="tabpanel" aria-labelledby="tab-core" data-panel="core" hidden>
               <div class="inspector-head">
-                <div class="mono teal">03 / PORTABLE CLOUD STACK</div>
-                <h3>FastAPI, PostgreSQL and hierarchical correlation</h3>
+                <div class="mono teal">03 / BACKEND</div>
+                <h3>One fault, one alert</h3>
               </div>
               <div class="inspector-body">
                 <p>
-                  Deployed with plain Docker Compose and Caddy on Oracle Cloud, with no proprietary lock-in. The alert
-                  engine evaluates a strict hierarchy (Pi offline &rarr; shared WAN outage &rarr; upstream bandwidth
-                  collapse &rarr; single link &rarr; tunnel) and suppresses downstream alert noise automatically, while
-                  Server Health monitors disk forecasts, encrypted off-host backups, and weekly CVEs.
+                  When the internet drops, every check fails at once. The server looks for the highest cause first (Pi
+                  offline &rarr; internet outage &rarr; slow provider &rarr; one link &rarr; tunnel &rarr; one app) and
+                  holds back the alerts underneath it. Alerts arrive on Telegram. It all runs in Docker Compose behind
+                  Caddy, on a free Oracle Cloud server.
                 </p>
                 <div class="tradeoff-box">
-                  <strong>Architectural trade-off</strong>
+                  <strong>Trade-off</strong>
                   <span>
-                    Gave up familiar AWS and GCP managed services to prove the entire stack can move to any Linux host
-                    or bare metal without rewriting code.
+                    No managed cloud services. I look after the database, backups and patching myself, and in return the whole
+                    thing can move to any Linux machine.
                   </span>
                 </div>
                 <div class="proof-links">
@@ -193,22 +192,21 @@
 
             <article class="inspector-card" id="panel-ai" role="tabpanel" aria-labelledby="tab-ai" data-panel="ai" hidden>
               <div class="inspector-head">
-                <div class="mono teal">04 / HOW IT WAS BUILT</div>
-                <h3>Coding agents, working inside written knowledge</h3>
+                <div class="mono teal">04 / METHOD</div>
+                <h3>I wrote the rules, coding agents wrote the code</h3>
               </div>
               <div class="inspector-body">
                 <p>
-                  The platform was not one open prompt. Architecture, security, and delivery rules were written first
-                  in <code>SPEC.md</code> and <code>CLAUDE.md</code>: remote agents push, browsers only read, roles
-                  are enforced on the server, secrets never enter a public repo, and an alert names the cause rather
-                  than every symptom under it. Several coding agents then implemented on isolated branches. Each
-                  change went through pull-request review, server tests in a throwaway database, and a TypeScript
-                  build before it reached the live system.
+                  I started with requirements and kept the design in two files the agents read before they work.
+                  <code>SPEC.md</code> says what the system is, and <code>CLAUDE.md</code> says how to work on it:
+                  sensors push and browsers only read, roles are enforced on the server, and secrets never enter the
+                  public repo. Changes go through pull requests, where the server tests, the dashboard build and a
+                  small set of browser tests run.
                 </p>
                 <div class="proof-links">
                   <a href="https://github.com/evaneyou/homenetwatch/blob/main/SPEC.md" target="_blank" rel="noopener">SPEC.md &nearr;</a>
                   <a href="https://github.com/evaneyou/homenetwatch/blob/main/CLAUDE.md" target="_blank" rel="noopener">House rules &nearr;</a>
-                  <a href="https://github.com/evaneyou/homenetwatch/pulls?q=is%3Apr+is%3Amerged" target="_blank" rel="noopener">Reviewed pull requests &nearr;</a>
+                  <a href="https://github.com/evaneyou/homenetwatch/pulls?q=is%3Apr+is%3Amerged" target="_blank" rel="noopener">Merged pull requests &nearr;</a>
                 </div>
               </div>
             </article>
@@ -216,13 +214,13 @@
         </section>
 
         <section class="wrap section features" id="features">
-          <h2>Advanced features you would expect in a corporate network.</h2>
+          <h2>What it does.</h2>
           <div class="grid">
             <article class="tile wide">
               <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 18h7a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h7" /><circle cx="5" cy="18" r="2" /><circle cx="19" cy="6" r="2" /></svg>
               <div class="mono teal">PATH VIEW</div>
-              <h3>BGP path correlation</h3>
-              <p>Traceroute grouped into networks, set next to the BGP path public collectors see from the provider.</p>
+              <h3>Where the traffic goes</h3>
+              <p>A traceroute from my house to the server, grouped by the network that owns each hop, next to the BGP path that public route collectors see from the provider.</p>
               <div class="hops" aria-hidden="true">
                 <span class="hop-lan">Home</span><i></i><span class="hop-isp">Provider</span><i></i><span class="hop-silent">No reply</span><i></i><span class="hop-srv">Server</span>
               </div>
@@ -230,32 +228,32 @@
             <article class="tile">
               <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 17a8 8 0 1 1 16 0" /><path d="M12 17l4-6" /></svg>
               <div class="mono teal">SPEED TEST &middot; INTERNET CHECKS</div>
-              <h3>Dual-link testing</h3>
-              <p>A dual-NIC sensor measures Wired Ethernet and Wi-Fi at the same time: throughput, HTTP, ICMP, and path traces to the services the household uses.</p>
+              <h3>Wired and Wi-Fi, side by side</h3>
+              <p>If both links slow down together, the provider is the likely cause. If only Wi-Fi does, the problem is in the house.</p>
             </article>
             <article class="tile">
               <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9a14 14 0 0 1 18 0" /><path d="M6.5 12.5a9 9 0 0 1 11 0" /><path d="M10 16a4 4 0 0 1 4 0" /><circle cx="12" cy="19" r="1" /></svg>
               <div class="mono teal">AIRWAVES</div>
-              <h3>Wireless intrusion detection</h3>
-              <p>Kismet WIDS on a radio that listens and never joins a network: nearby Wi-Fi, clients, and wireless security.</p>
+              <h3>Listening to the airwaves</h3>
+              <p>Kismet lists nearby networks, devices and busy channels, and flags an access point that copies my network name.</p>
             </article>
             <article class="tile">
-              <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
-              <div class="mono teal">SENSOR SECURITY</div>
-              <h3>Encrypted sensor tunnels</h3>
-              <p>Ed25519 device enrollment, pinned TLS, and dual self-healing WireGuard tunnels that keep measurement and access on separate planes.</p>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6" /><path d="M15.5 15.5L20 20" /></svg>
+              <div class="mono teal">LAN SCAN</div>
+              <h3>What is on my network</h3>
+              <p>An on-demand scan finds devices with ARP, checks common ports with Nmap, and looks up the maker and name of each one.</p>
             </article>
             <article class="tile">
               <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h4l2-6 4 12 2-6h6" /></svg>
               <div class="mono teal">REAL-TIME HEALTH</div>
-              <h3>Synthetic voice and video</h3>
-              <p>A custom Rust UDP generator sends G.711 voice and video streams over the link, queued so the test does not create the lag it reports.</p>
+              <h3>Simulated calls</h3>
+              <p>A traffic generator I built in Rust sends voice and video streams and measures loss, delay and jitter, so I know when a call would sound bad.</p>
             </article>
             <article class="tile">
               <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6" rx="1" /><rect x="4" y="14" width="16" height="6" rx="1" /><path d="M8 7h.01" /><path d="M8 17h.01" /></svg>
               <div class="mono teal">SERVER HEALTH</div>
-              <h3>Capacity forecast and backups</h3>
-              <p>Disk forecast, encrypted backups, and the host the platform runs on, separate from the home network.</p>
+              <h3>Watching the server too</h3>
+              <p>CPU, memory, disk and database size, with a forecast of when the disk fills up and the date of the last backup.</p>
             </article>
           </div>
         </section>
@@ -264,10 +262,9 @@
           <div class="security-intro">
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.800-1.200-8-4.500-8-9V6l8-3z" /><path d="M9 12l2 2 4-4" /></svg>
             <div class="mono teal">SECURITY</div>
-            <h2>A server I run myself, built with cybersecurity first.</h2>
+            <h2>How I secure it.</h2>
             <p>
-              The platform is public, so the server behind it is managed like production: owned end to end, kept
-              patched, and locked down in layers, from the sensor to the dashboard.
+              The dashboard is open to anyone and the source is public, so I assume people will poke at both. These are the main protections.
             </p>
             <div class="proof-links">
               <a href="https://github.com/evaneyou/homenetwatch/blob/main/SECURITY.md" target="_blank" rel="noopener">Security policy &nearr;</a>
@@ -276,33 +273,73 @@
           <div class="security-grid">
             <article class="tile">
               <div class="mono teal">IN TRANSIT</div>
-              <h3>Encrypted end to end</h3>
-              <p>HTTPS with automatically renewed certificates, HSTS and a strict CSP, WireGuard tunnels to every sensor, and a pinned TLS key for enrollment.</p>
+              <h3>Encrypted connections</h3>
+              <p>Browsers use HTTPS with HSTS and a strict content policy. Sensors send their results through WireGuard, and check the server's pinned TLS key when they enroll.</p>
             </article>
             <article class="tile">
               <div class="mono teal">IDENTITY</div>
-              <h3>Every sensor proves who it is</h3>
-              <p>Devices enroll with their own Ed25519 key and signed requests, and nothing joins until an admin approves it.</p>
+              <h3>Sensors need approval</h3>
+              <p>Each device signs its requests with its own Ed25519 key, and nothing joins until I approve it.</p>
             </article>
             <article class="tile">
               <div class="mono teal">ACCESS</div>
               <h3>Read-only for guests</h3>
-              <p>Visitors see live graphs through a guest role enforced on the server. Private details are removed in the API itself, not just hidden on screen.</p>
+              <p>You see the real graphs. My addresses, device names and Wi-Fi names are replaced with # on the server, so the real values never reach your browser.</p>
             </article>
             <article class="tile">
               <div class="mono teal">PATCHING</div>
-              <h3>Vulnerability tracking</h3>
-              <p>Server Health checks the installed software against known CVEs every week, so unpatched packages are seen and fixed.</p>
+              <h3>Weekly CVE check</h3>
+              <p>The server compares its installed software with known vulnerabilities every week and lists what needs an update.</p>
             </article>
             <article class="tile">
               <div class="mono teal">RECOVERY</div>
-              <h3>Encrypted off-host backups</h3>
-              <p>Backups are encrypted and kept off the host, and a disk forecast warns before the server runs out of room.</p>
+              <h3>Encrypted backups</h3>
+              <p>Every backup is encrypted before it is saved, and the key that opens it is not kept on the server.</p>
             </article>
             <article class="tile">
-              <div class="mono teal">CHANGE CONTROL</div>
-              <h3>Nothing ships unchecked</h3>
-              <p>Every change passes tests and review before it reaches production, and the rules say what must stay private.</p>
+              <div class="mono teal">LEAST PRIVILEGE</div>
+              <h3>A small blast radius</h3>
+              <p>The API runs as a non-root user with no extra capabilities, and it cannot read the host it runs on.</p>
+            </article>
+          </div>
+        </section>
+
+        <section class="wrap section features" id="lessons">
+          <h2>What broke, and what I changed.</h2>
+          <div class="grid">
+            <article class="tile">
+              <div class="mono teal">FALSE ALARM</div>
+              <h3>Voice loss that wasn't there</h3>
+              <p>
+                Voice tests showed 100% loss while video was fine. The network was healthy. My receiver could track
+                4,096 streams and never dropped old ones, so it filled up after a few days. It now drops the stream
+                that has been silent longest.
+              </p>
+              <div class="proof-links">
+                <a href="https://github.com/evaneyou/RTN_PackGen/pull/21" target="_blank" rel="noopener">The fix &nearr;</a>
+              </div>
+            </article>
+            <article class="tile">
+              <div class="mono teal">OUTAGE</div>
+              <h3>One stuck query, 11 minutes down</h3>
+              <p>
+                One held database connection made requests queue until all 15 connections were in use, and every
+                sensor request failed. Queries, lock waits and idle transactions now have time limits.
+              </p>
+              <div class="proof-links">
+                <a href="https://github.com/evaneyou/homenetwatch/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog &nearr;</a>
+              </div>
+            </article>
+            <article class="tile">
+              <div class="mono teal">BAD MEASUREMENT</div>
+              <h3>A speed test that was too greedy</h3>
+              <p>
+                Each run moved about 500 MB, and Cloudflare refused my tests for hours afterwards. It now makes a few
+                transfers one at a time, smallest first, and waits as long as Cloudflare asks after a refusal.
+              </p>
+              <div class="proof-links">
+                <a href="https://github.com/evaneyou/homenetwatch/blob/main/monitor/README.md" target="_blank" rel="noopener">Agent README &nearr;</a>
+              </div>
             </article>
           </div>
         </section>
@@ -311,39 +348,36 @@
           <div class="wrap band-row">
             <div class="band-quote">
               <div class="mono">WHERE AI FITS</div>
-              <p>Deterministic correlation runs first. A frontier LLM does the root-cause analysis.</p>
+              <p>Rules find the problem. An AI model helps explain it.</p>
             </div>
             <div class="band-side">
               <p>
-                Rules group related failures as they happen. On demand, a frontier LLM (Google Gemini) reads the
-                period's evidence and reports when a problem started, the likely culprit, a timeline and what to fix.
-                A guest session is read-only, with the home address removed on the server.
+                Alerts come from plain rules, so the same failure always gives the same answer. When I want more, I ask Google
+                Gemini to read the evidence for a period and write up when the problem started, the likely cause and
+                what to fix. Guests see a sample report.
               </p>
               <div class="proof-links">
                 <a href="https://github.com/evaneyou/homenetwatch/blob/main/SPEC.md" target="_blank" rel="noopener">SPEC.md &nearr;</a>
                 <a href="https://github.com/evaneyou/homenetwatch/blob/main/CLAUDE.md" target="_blank" rel="noopener">House rules &nearr;</a>
-                <a href="https://live.homenetwatch.com/welcome/enter.html">Open the platform</a>
+                <a href="https://live.homenetwatch.com/welcome/enter.html">Open the live dashboard</a>
               </div>
             </div>
           </div>
         </section>
 
-        <section class="wrap author" id="about-author" aria-label="About the author">
+        <section class="wrap author" id="about-author" aria-label="About me">
           <span class="author-photo"><img src="evan-you.jpg" alt="Evan You" width="120" height="120" /></span>
           <div class="author-body">
-            <div class="mono">Leader &middot; Builder &middot; Strategist &middot; Mentor</div>
+            <div class="mono">Who made this</div>
             <h2>Evan You</h2>
             <p>
-              Infrastructure, cloud, networking, and cybersecurity. An IT degree from Rochester Institute of
-              Technology, then thirty years managing enterprise infrastructure. As a leader, he has led teams that
-              drove innovation with automation and AI, taking infrastructure engineers to a full DevOps way of
-              working. That institutional knowledge became the written instructions coding agents built this platform
-              from: the principles of a corporate network, applied to one house.
+              I've spent thirty years working on enterprise infrastructure: networks, cloud and security. HomeNetWatch is
+              where I use that at home, and where I learn what AI coding agents can do when they are given clear rules.
             </p>
             <p>
-              Away from this project: a five-year member of the
-              <a href="https://golfmissiontour.com/" target="_blank" rel="noopener">Golf Mission Association</a>, and a
-              weekly podcast that turns Golf Genius match data into a match report, all built with AI as well.
+              I also play golf with the
+              <a href="https://golfmissiontour.com/" target="_blank" rel="noopener">Golf Mission Association</a> and
+              make a weekly podcast that turns our Golf Genius match data into a match report, also built with AI.
             </p>
             <div class="proof-links">
               <a href="https://www.linkedin.com/in/evan-you-9509603" target="_blank" rel="noopener">LinkedIn &nearr;</a>
@@ -360,10 +394,10 @@
           <a href="https://github.com/evaneyou/homenetwatch/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>.
         </span>
         <div class="foot-links">
-          <a href="https://live.homenetwatch.com/welcome/enter.html">Live platform</a>
+          <a href="https://live.homenetwatch.com/welcome/enter.html">Live dashboard</a>
           <a href="https://github.com/evaneyou/homenetwatch" target="_blank" rel="noopener">Source</a>
           <a href="https://github.com/evaneyou/homenetwatch/blob/main/SPEC.md" target="_blank" rel="noopener">SPEC.md</a>
-          <a href="#about-author">About the author</a>
+          <a href="#about-author">About</a>
         </div>
       </footer>
     </div>

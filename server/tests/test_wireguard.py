@@ -1,10 +1,13 @@
 import os
+import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
 
+from app import wireguard_tunnel
 from app.config import get_settings
 
 from app.wireguard_tunnel import (
@@ -64,8 +67,6 @@ def test_handshake_file_skips_peers_that_never_connected(state_dir):
 @pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
 def test_receiver_keys_are_left_readable_by_its_group_only(tmp_path, monkeypatch):
     # The API is not root: it hands the receiver its keys by group (0440, directory 0750), never by chown.
-    from app import wireguard_tunnel
-
     monkeypatch.setattr(get_settings(), "rtnp_state_dir", str(tmp_path))
     # In production the API is a member of the receiver's group (65532); here, use a group the test runs in.
     monkeypatch.setattr(wireguard_tunnel, "RTNP_GID", os.getgid())
@@ -75,3 +76,34 @@ def test_receiver_keys_are_left_readable_by_its_group_only(tmp_path, monkeypatch
     assert os.stat(tmp_path / "keys" / "shared").st_mode & 0o777 == 0o440
     assert os.stat(tmp_path / "keys" / "shared").st_gid == os.getgid()
     assert (tmp_path / "keys" / "shared").read_bytes() == b"j" * wireguard_tunnel.SRTP_KEY_LEN
+
+
+def _run_together(work, threads=8, rounds=40):
+    """Call work from several threads at the same moment, many times over. An error in any of them is raised here."""
+    barrier = threading.Barrier(threads)
+
+    def one(_index):
+        barrier.wait(timeout=30)
+        return work()
+
+    with ThreadPoolExecutor(threads) as pool:
+        return [value for _ in range(rounds) for value in pool.map(one, range(threads))]
+
+
+def test_overlapping_writes_of_one_file_do_not_fail(tmp_path):
+    target = tmp_path / "key"
+    _run_together(lambda: wireguard_tunnel._write_bytes(target, b"k" * 64))
+    assert target.read_bytes() == b"k" * 64
+    assert os.stat(target).st_mode & 0o777 == 0o600
+    assert [item.name for item in tmp_path.iterdir()] == ["key"]
+
+
+def test_agents_asking_together_get_one_srtp_key(state_dir, tmp_path, monkeypatch):
+    receiver = tmp_path / "receiver"
+    receiver.mkdir()
+    monkeypatch.setattr(get_settings(), "rtnp_state_dir", str(receiver))
+    monkeypatch.setattr(wireguard_tunnel, "RTNP_GID", os.getgid())
+    keys = _run_together(lambda: wireguard_tunnel.ensure_srtp_key(uuid.uuid4()))
+    assert len(set(keys)) == 1
+    assert [item.name for item in (receiver / "keys").iterdir()] == ["shared"]
+    assert (receiver / "keys" / "shared").read_bytes() == keys[0]

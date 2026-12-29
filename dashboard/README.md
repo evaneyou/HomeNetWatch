@@ -60,6 +60,13 @@ or Server Health. A guest can open every page, including Settings, read-only: th
 changes, and the server sends identifying fields as `#` marks, which the dashboard blurs. A guest session ends after
 3 minutes idle.
 
+## Phone app
+
+`public/manifest.webmanifest` and the `app-icon-*` files make the dashboard installable from the browser, with no app
+store and no service worker, so it always needs a connection. `src/install.ts` detects the phone and keeps Chrome's
+install event; `src/components/InstallDialog.tsx` is the offer shown after an admin or viewer signs in, and from
+**Install app** in the menu. Raise the `?v=` on an icon's address when the picture changes.
+
 ## Layout
 
 ```

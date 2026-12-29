@@ -5,6 +5,13 @@ export type User = {
   csrf_token?: string | null;
 };
 
+export type Passkey = {
+  id: string;
+  name: string;
+  created_at: string;
+  last_used_at: string | null;
+};
+
 export type HealthCell = {
   monitor_id: string;
   monitor_slug: string;

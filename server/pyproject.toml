@@ -27,6 +27,7 @@ dependencies = [
   "httpx>=0.28.0",
   "cryptography>=44.0.0",
   "maxminddb>=2.6.0",
+  "webauthn>=3.1.0",
 ]
 
 [project.optional-dependencies]

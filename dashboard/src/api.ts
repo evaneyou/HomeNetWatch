@@ -2,6 +2,7 @@ import type {
   EnrollmentRegistration,
   InternetServiceSetting,
   LanScanRun,
+  Passkey,
   RfAlert,
   RfAp,
   RfChannelSnapshot,
@@ -93,6 +94,25 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ token, password }),
     }),
+  passkeyOptions: <T>() =>
+    request<{ challenge: string; options: T }>("/api/v1/auth/passkey/options", { method: "POST" }),
+  passkeyLogin: (challenge: string, credential: unknown) =>
+    request("/api/v1/auth/passkey/login", { method: "POST", body: JSON.stringify({ challenge, credential }) }),
+  passkeys: () => request<Passkey[]>("/api/v1/settings/passkeys"),
+  passkeyCreateOptions: <T>(password: string, csrf: string) =>
+    request<{ challenge: string; options: T }>("/api/v1/settings/passkeys/options", {
+      method: "POST",
+      headers: csrfHeaders(csrf),
+      body: JSON.stringify({ password }),
+    }),
+  passkeyAdd: (challenge: string, credential: unknown, name: string, csrf: string) =>
+    request<Passkey>("/api/v1/settings/passkeys", {
+      method: "POST",
+      headers: csrfHeaders(csrf),
+      body: JSON.stringify({ challenge, credential, name }),
+    }),
+  passkeyRemove: (id: string, csrf: string) =>
+    request<void>(`/api/v1/settings/passkeys/${id}`, { method: "DELETE", headers: csrfHeaders(csrf) }),
   logout: () => request("/api/v1/auth/logout", { method: "POST" }),
   // The whole app waits on this call, so it must not hang: a stalled request used to leave
   // the page on "Loading session…" for good.

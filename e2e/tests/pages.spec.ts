@@ -22,6 +22,7 @@ const PAGES = [
   "/settings/web-services",
   "/settings/telegram",
   "/settings/gemini",
+  "/settings/passkeys",
   "/settings/guest-visits",
 ];
 

@@ -8,6 +8,7 @@ import OverviewPage from "./pages/OverviewPage";
 import AppFooter from "./components/AppFooter";
 import InstallDialog from "./components/InstallDialog";
 import { installPhone, quietInstallOffer, shouldOfferInstall } from "./install";
+import { passkeyMessage, passkeysSupported, signInWithPasskey } from "./passkeys";
 import type { User } from "./types";
 
 // After a deploy, a tab opened on the old version asks for page files that no longer exist. Reload once to pick
@@ -52,6 +53,7 @@ const InternetServicePage = lazyPage(() => import("./pages/InternetServicePage")
 const SyntheticPage = lazyPage(() => import("./pages/SyntheticPage"));
 const TelegramPage = lazyPage(() => import("./pages/TelegramPage"));
 const GeminiPage = lazyPage(() => import("./pages/GeminiPage"));
+const PasskeysPage = lazyPage(() => import("./pages/PasskeysPage"));
 const WebServicesPage = lazyPage(() => import("./pages/WebServicesPage"));
 const ConnectionDiagramPage = lazyPage(() => import("./pages/ConnectionDiagramPage"));
 const TestPage = lazyPage(() => import("./pages/TestPage"));
@@ -90,6 +92,8 @@ function resetTokenFromLocation(): string | null {
   const match = /^#reset=(.+)$/.exec(window.location.hash);
   return match ? decodeURIComponent(match[1]) : null;
 }
+
+const NO_SESSION = "The sign-in was accepted, but the browser did not keep the session. Refresh and try again.";
 
 type LoginStep = "password" | "code" | "forgot" | "forgot-sent" | "reset" | "reset-done";
 
@@ -145,7 +149,7 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
     try {
       return (await api.me()) as User;
     } catch {
-      throw new Error("The sign-in was accepted, but the browser did not keep the session. Refresh and try again.");
+      throw new Error(NO_SESSION);
     }
   }
 
@@ -173,6 +177,15 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
       go("code");
     },
     onError: (e: Error) => setError(errorText(e, "Sign-in failed")),
+  });
+
+  const passkey = useMutation({
+    mutationFn: async () => {
+      await signInWithPasskey();
+      return sessionOrThrow();
+    },
+    onSuccess,
+    onError: (e: Error) => setError(e.message === NO_SESSION ? e.message : passkeyMessage(e)),
   });
 
   const verify = useMutation({
@@ -320,6 +333,27 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
           <button className="btn btn-primary" type="submit">
             Back to sign in
           </button>
+        )}
+
+        {step === "password" && passkeysSupported() && (
+          <>
+            <div className="login-or">or</div>
+            <button
+              type="button"
+              className="btn login-passkey"
+              disabled={passkey.isPending || signIn.isPending}
+              onClick={() => {
+                setError(null);
+                passkey.mutate();
+              }}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="8" cy="12" r="4" />
+                <path d="M12 12h9M17 12v4M21 12v3" />
+              </svg>
+              {passkey.isPending ? "Waiting for your device…" : "Sign in with a passkey"}
+            </button>
+          </>
         )}
 
         {step === "password" && (
@@ -652,6 +686,7 @@ function Shell({
             <Route path="web-services" element={<WebServicesPage />} />
             <Route path="telegram" element={<TelegramPage />} />
             <Route path="gemini" element={<GeminiPage />} />
+            <Route path="passkeys" element={<PasskeysPage />} />
             <Route path="guest-visits" element={<GuestVisitsPage />} />
             <Route path="agents/:id" element={<RemoteAgentPage />} />
           </Route>

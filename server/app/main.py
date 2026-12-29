@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.agent_routes import router as agent_router
 from app.api.auth_routes import router as auth_router
 from app.api.enrollment_routes import router as enrollment_router
+from app.api.passkey_routes import router as passkey_router
 from app.api.readings_routes import router as readings_router
 from app.api.rf_routes import router as rf_router
 from app.api.routes import router
@@ -242,6 +243,7 @@ def create_app(agent_api_only: bool | None = None) -> FastAPI:
     app.include_router(speedtest_router)
     app.include_router(router)
     app.include_router(auth_router)
+    app.include_router(passkey_router)
     app.include_router(settings_router)
     app.include_router(readings_router)
     app.include_router(rf_router)

@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from webauthn.helpers import bytes_to_base64url as b64
 
-from app import audit, passkeys
+from app import audit, auth, passkeys
 from app.auth import hash_password
 from app.config import get_settings
 from app.models import AuditEvent, Passkey, User, UserRole
@@ -215,6 +215,23 @@ def test_adding_needs_the_password_the_session_and_the_csrf_token(client, csrf):
     assert client.post(url, json={"password": "wrong"}, headers=csrf).status_code == 403
     assert client.post(url, json={"password": PASSWORD}, headers=HEADERS).status_code == 403
     assert _visitor(client).post(url, json={"password": PASSWORD}, headers=csrf).status_code == 401
+
+
+def test_a_fresh_password_sign_in_needs_no_second_password(client, csrf, monkeypatch):
+    url = "/api/v1/settings/passkeys/options"
+    assert client.post(url, json={}, headers=csrf).status_code == 200
+    assert client.post(url, json={}, headers=HEADERS).status_code == 403  # the CSRF token is still needed
+    monkeypatch.setattr(auth, "PASSWORD_FRESH_SECONDS", -1)
+    assert client.post(url, json={}, headers=csrf).status_code == 403
+    assert client.post(url, json={"password": PASSWORD}, headers=csrf).status_code == 200
+
+
+def test_a_passkey_sign_in_does_not_count_as_the_password(client, phone):
+    visitor = _visitor(client)
+    start = _options(visitor)
+    done = _login(visitor, start["challenge"], phone.sign(start["options"]))
+    headers = {**HEADERS, "X-CSRF-Token": done.json()["csrf_token"]}
+    assert visitor.post("/api/v1/settings/passkeys/options", json={}, headers=headers).status_code == 403
 
 
 def test_the_owner_is_told_and_can_remove_a_passkey(client, csrf, phone, told, db):

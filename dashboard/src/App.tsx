@@ -8,7 +8,16 @@ import OverviewPage from "./pages/OverviewPage";
 import AppFooter from "./components/AppFooter";
 import InstallDialog from "./components/InstallDialog";
 import { hasInstallBox, installPhone, quietInstallOffer, shouldOfferInstall, useInstallPrompt } from "./install";
-import { passkeyMessage, passkeysSupported, signInWithPasskey } from "./passkeys";
+import {
+  addPasskey,
+  deviceName,
+  hasPasskeyHere,
+  passkeyMessage,
+  passkeysSupported,
+  quietPasskeyOffer,
+  shouldOfferPasskey,
+  signInWithPasskey,
+} from "./passkeys";
 import type { User } from "./types";
 
 // After a deploy, a tab opened on the old version asks for page files that no longer exist. Reload once to pick
@@ -95,7 +104,7 @@ function resetTokenFromLocation(): string | null {
 
 const NO_SESSION = "The sign-in was accepted, but the browser did not keep the session. Refresh and try again.";
 
-type LoginStep = "password" | "code" | "forgot" | "forgot-sent" | "reset" | "reset-done";
+type LoginStep = "password" | "code" | "passkey-offer" | "forgot" | "forgot-sent" | "reset" | "reset-done";
 
 // A phone often reloads the page while you switch to the mail app for the code. The pending sign-in is kept
 // here so the code box is still there when you come back. The challenge is useless without the emailed code,
@@ -132,6 +141,15 @@ function clearPending() {
   }
 }
 
+function KeyIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="8" cy="12" r="4" />
+      <path d="M12 12h9M17 12v4M21 12v3" />
+    </svg>
+  );
+}
+
 function Login({ onSuccess }: { onSuccess: () => void }) {
   const [resetToken] = useState(resetTokenFromLocation);
   const [pending] = useState(() => (resetToken ? null : loadPending()));
@@ -144,6 +162,16 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [passkeyFirst] = useState(hasPasskeyHere);
+  const [csrf, setCsrf] = useState("");
+
+  /** The password (and code) were right. Offer a passkey here, before the app opens, or go straight in. */
+  async function enter(user: User) {
+    clearPending();
+    if (!(await shouldOfferPasskey(user.role))) return onSuccess();
+    setCsrf(user.csrf_token ?? "");
+    go("passkey-offer");
+  }
 
   async function sessionOrThrow(): Promise<User> {
     try {
@@ -165,11 +193,10 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
       if (answer?.verification_required && answer.challenge) {
         return { challenge: answer.challenge, sentTo: answer.sent_to ?? "your email" };
       }
-      await sessionOrThrow();
-      return null;
+      return { user: await sessionOrThrow() };
     },
     onSuccess: (pending) => {
-      if (!pending) return onSuccess();
+      if ("user" in pending) return enter(pending.user);
       setChallenge(pending.challenge);
       setSentTo(pending.sentTo);
       savePending(pending.challenge, pending.sentTo);
@@ -193,11 +220,15 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
       await api.loginVerify(challenge, code);
       return sessionOrThrow();
     },
-    onSuccess: () => {
-      clearPending();
-      onSuccess();
-    },
+    onSuccess: enter,
     onError: (e: Error) => setError(errorText(e, "That code did not work")),
+  });
+
+  const turnOn = useMutation({
+    mutationFn: () => addPasskey(deviceName(), null, csrf),
+    onSuccess,
+    // A device that already has a passkey needs nothing more.
+    onError: (e: Error) => (hasPasskeyHere() ? onSuccess() : setError(passkeyMessage(e))),
   });
 
   const forgot = useMutation({
@@ -222,6 +253,7 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
     setError(null);
     if (step === "password") signIn.mutate();
     else if (step === "code") verify.mutate();
+    else if (step === "passkey-offer") turnOn.mutate();
     else if (step === "forgot") forgot.mutate();
     else if (step === "reset") {
       if (newPassword.length < 12) return setError("Use at least 12 characters.");
@@ -229,6 +261,21 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
       reset.mutate();
     } else go("password");
   }
+
+  const passkeyButton = (
+    <button
+      type="button"
+      className={`btn login-passkey${passkeyFirst ? " btn-primary" : ""}`}
+      disabled={passkey.isPending || signIn.isPending}
+      onClick={() => {
+        setError(null);
+        passkey.mutate();
+      }}
+    >
+      <KeyIcon />
+      {passkey.isPending ? "Waiting for your device…" : "Sign in with a passkey"}
+    </button>
+  );
 
   return (
     <div className="login-wrap ui-compact">
@@ -246,8 +293,23 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
         )}
         {step === "reset" && <p>Choose a new password. Every signed-in session of the account will be signed out.</p>}
         {step === "reset-done" && <p role="status">Your password has been changed. Sign in with the new one.</p>}
+        {step === "passkey-offer" && (
+          <>
+            <h2 className="login-offer-title">Turn on passkey sign-in?</h2>
+            <p>
+              Next time, sign in on this device with one tap and your face, fingerprint or PIN. No password and no emailed
+              code.
+            </p>
+          </>
+        )}
         {error && <div className="error" role="alert">{error}</div>}
 
+        {step === "password" && passkeyFirst && (
+          <>
+            {passkeyButton}
+            <div className="login-or">or use your password</div>
+          </>
+        )}
         {(step === "password" || step === "forgot") && (
           <div className="field">
             <label htmlFor="username">Username</label>
@@ -335,23 +397,28 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
           </button>
         )}
 
-        {step === "password" && passkeysSupported() && (
+        {step === "password" && passkeysSupported() && !passkeyFirst && (
           <>
             <div className="login-or">or</div>
+            {passkeyButton}
+          </>
+        )}
+        {step === "passkey-offer" && (
+          <>
+            <button className="btn btn-primary login-passkey" type="submit" disabled={turnOn.isPending}>
+              <KeyIcon />
+              {turnOn.isPending ? "Waiting for your device…" : "Turn on"}
+            </button>
             <button
               type="button"
-              className="btn login-passkey"
-              disabled={passkey.isPending || signIn.isPending}
+              className="login-link"
+              disabled={turnOn.isPending}
               onClick={() => {
-                setError(null);
-                passkey.mutate();
+                quietPasskeyOffer();
+                onSuccess();
               }}
             >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="8" cy="12" r="4" />
-                <path d="M12 12h9M17 12v4M21 12v3" />
-              </svg>
-              {passkey.isPending ? "Waiting for your device…" : "Sign in with a passkey"}
+              Not now
             </button>
           </>
         )}

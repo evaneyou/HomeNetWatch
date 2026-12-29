@@ -99,7 +99,7 @@ export const api = {
   passkeyLogin: (challenge: string, credential: unknown) =>
     request("/api/v1/auth/passkey/login", { method: "POST", body: JSON.stringify({ challenge, credential }) }),
   passkeys: () => request<Passkey[]>("/api/v1/settings/passkeys"),
-  passkeyCreateOptions: <T>(password: string, csrf: string) =>
+  passkeyCreateOptions: <T>(password: string | null, csrf: string) =>
     request<{ challenge: string; options: T }>("/api/v1/settings/passkeys/options", {
       method: "POST",
       headers: csrfHeaders(csrf),

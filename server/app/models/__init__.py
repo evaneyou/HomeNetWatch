@@ -287,7 +287,11 @@ class WifiObservation(Base):
     max_link_rate_mbps: Mapped[int] = mapped_column(Integer, nullable=False)
     client_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
 
-    __table_args__ = (Index("ix_wifi_observations_monitor_scanned", "monitor_id", "scanned_at"),)
+    __table_args__ = (
+        Index("ix_wifi_observations_monitor_scanned", "monitor_id", "scanned_at"),
+        # Lists the known network names for hiding them from guests, without reading the scans (app/redact.py).
+        Index("ix_wifi_observations_ssid", "ssid"),
+    )
 
 
 class RfChannelStat(Base):

@@ -4,23 +4,12 @@ import type { FormEvent } from "react";
 import { Navigate } from "react-router-dom";
 import { api } from "../api";
 import ConfirmDialog from "../components/ConfirmDialog";
-import { addPasskey, passkeyMessage, passkeysSupported } from "../passkeys";
+import { addPasskey, deviceName, forgetPasskeyHere, passkeyMessage, passkeysSupported } from "../passkeys";
 import type { Passkey, User } from "../types";
 import "../telegram.css";
 
 function when(value: string): string {
   return new Date(value).toLocaleString([], { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
-}
-
-/** A starting name for the new passkey. It can be changed before saving. */
-function deviceName(): string {
-  const agent = navigator.userAgent;
-  if (/iPhone/.test(agent)) return "iPhone";
-  if (/iPad/.test(agent)) return "iPad";
-  if (/Android/.test(agent)) return "Android phone";
-  if (/Mac/.test(agent)) return "Mac";
-  if (/Windows/.test(agent)) return "Windows PC";
-  return "This device";
 }
 
 export default function PasskeysPage() {
@@ -49,7 +38,11 @@ export default function PasskeysPage() {
 
   const remove = useMutation({
     mutationFn: (passkey: Passkey) => api.passkeyRemove(passkey.id, csrf),
-    onSuccess: () => setNotice({ ok: true, text: "Passkey removed. You can also delete it from the device’s own password settings." }),
+    onSuccess: () => {
+      // The one removed may be this device's own, so the next password sign-in may offer a new one.
+      forgetPasskeyHere();
+      setNotice({ ok: true, text: "Passkey removed. You can also delete it from the device’s own password settings." });
+    },
     onError: (error) => setNotice({ ok: false, text: passkeyMessage(error) }),
     onSettled: () => {
       setRemoving(null);

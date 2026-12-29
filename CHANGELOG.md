@@ -15,6 +15,9 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
 - **Passkey sign-in:** the sign-in page has a **Sign in with a passkey** button, so the admin can use a face,
   fingerprint or device PIN instead of the password and the emailed code. Add, name and remove passkeys under
   **Settings → Passkeys**; adding one asks for the password and tells the owner on Telegram. The password still works.
+- **Passkey setup during sign-in:** after the admin signs in with the password, the page offers to turn on a passkey
+  for that device in one tap, with no password to retype. **Not now** hides the offer for 30 days. A device that has
+  a passkey shows its button first.
 - **Email verification for the admin sign-in:** with a Resend API key, a sender and the admin's address in
   `.env`, the right password is no longer enough. The server emails a 6-digit code (10 minutes, 5 tries, single
   use) and the sign-in finishes only with it. If the email service fails the code goes to the owner's Telegram
@@ -45,6 +48,13 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
   were already raised only for trusted access points. Migration `0060_airwave_alert_own_network` (a view only).
 
 ### Fixed
+
+- **Daily clean-up held a processor core for over 14 minutes:** averaging one day of old Wi-Fi scans compared every
+  loaded row with every delete. It now takes seconds, with the same result.
+- **A guest's page could read the whole Wi-Fi scan table many times at once:** the names to hide were read again by
+  every request that arrived together, each holding a database connection. One request now reads them, through a new
+  index, and the others wait for it. Names from all kept scans are hidden, not only the last 30 days.
+- **Airwaves clients:** the page no longer reads every stored scan to name the access points.
 
 - **Deleting a remote agent that had an issue on record failed with a server error:** the code that closes the
   agent's open issues used a name it never imported. Found by the new lint check; a test now covers it.

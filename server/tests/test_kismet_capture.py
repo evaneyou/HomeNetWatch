@@ -5,12 +5,13 @@ import io
 import sys
 import time
 import urllib.error
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 
 from sqlalchemy import func, select
 
+from tests.conftest import login
 from app.models import ApInventory, Issue, IssueStatus, RfAlert, RfClient, WifiObservation
 
 
@@ -375,3 +376,22 @@ def test_a_device_only_heard_near_a_trusted_ap_is_not_its_client():
     # No client map at all (older Kismet): the device type decides, and it must still have carried data.
     assert view.joined("wi-fi client", {}, AP, 12) is True
     assert view.joined("wi-fi device", {}, AP, 12) is False
+
+
+def test_client_list_names_the_access_point_from_its_newest_named_scan(client, db, monitor_token):
+    from app.models import Monitor
+
+    now = datetime.now(timezone.utc)
+    monitor_id = db.scalar(select(Monitor.id).where(Monitor.slug == db.info["monitor_slug"]))
+    db.add(ApInventory(monitor_id=monitor_id, bssid=AP.lower(), trusted=True, label="Home", first_seen=now, last_seen=now))
+    db.commit()
+    # Renamed since the first scan; the newest scan did not hear the name.
+    for minutes, name in ((30, "Old name"), (20, "New name"), (10, "")):
+        body = _body(now - timedelta(minutes=minutes))
+        body["aps"][0]["ssid"] = name
+        sent = client.post("/api/v1/monitors/rf-capture", headers=_headers(monitor_token), json=body)
+        assert sent.status_code == 200, sent.text
+    login(client)
+    found = client.get(f"/api/v1/rf/clients?agent_id={monitor_id}&range=1h")
+    assert found.status_code == 200, found.text
+    assert [(row["mac"], row["ssid"]) for row in found.json()] == [(CLIENT.lower(), "New name")]

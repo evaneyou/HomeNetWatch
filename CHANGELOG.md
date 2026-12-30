@@ -33,6 +33,8 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
 
 ### Changed
 
+- **Daily KPI history fills its panel:** the squares now stretch across the full width, and the grid opens on the last
+  three calendar months. The **90 days** button is now **3 months** and returns to that view.
 - **One device offline is no longer shown as the network being down:** agents at the same home now vouch for each
   other. If the NVIDIA Shield is off while the Pi reports (or the other way round), the alert is a warning about that
   device, the Home headline stays about the network, and the card, the legend and the log say **Device offline**. When

@@ -41,6 +41,7 @@ from app.models import (
 )
 from app.schemas import (
     HealthCell,
+    HomeOut,
     HopMetric,
     IssueOut,
     IssueSummary,
@@ -54,6 +55,8 @@ from app.schemas import (
     UnifiedEventPage,
     WifiObservationOut,
 )
+from app.services import home_correlation
+from app.services.home_correlation import Home
 from app.services.stability import cell_quorum, service_status
 from app.synthetic import PRESETS, RETIRED_PRESETS, SOFTWARE_REASON, software_evidence
 
@@ -263,18 +266,27 @@ class _Cells(NamedTuple):
     f_apps: Optional[HealthCell]
 
 
-def _blame_offline_agent(monitor: Monitor, cells: _Cells, diagnoses: dict[str, dict[str, str]]) -> None:
-    """The agent stopped checking in: its bad cells are the agent's fault, not the network's."""
+_OFFLINE_TITLES = {"device": "Only this device is offline", "network": "The home network is down"}
+
+
+def _blame_offline_agent(
+    monitor: Monitor, cells: _Cells, diagnoses: dict[str, dict[str, str]], home: Optional[Home] = None
+) -> None:
+    """The agent stopped checking in: its bad cells are the agent's fault, unless its whole home went quiet."""
     w_inet, f_inet, w_web, f_web, w_apps, f_apps = cells
     bad_states = _BAD_STATES
+    state = home.states[monitor.id] if home is not None else "unknown"
+    cause = "wan" if state == "network" else "agent"
     diagnoses[str(monitor.id)] = {
-        "cause": "agent",
-        "title": "Remote probe offline",
-        "summary": "The remote agent has stopped checking in. Check power, local router, or the server tunnel.",
+        "cause": cause,
+        "title": _OFFLINE_TITLES.get(state, "Device offline"),
+        "summary": home_correlation.offline_detail(home, monitor)
+        if home is not None and state in home_correlation.OFFLINE_STATES
+        else "This device has stopped checking in. Check its power and its network connection.",
     }
     for cell in (w_inet, f_inet, w_web, f_web, w_apps, f_apps):
         if cell is not None and cell.status in bad_states:
-            cell.cause = "agent"
+            cell.cause = cause
 
 
 def _blame_tunnel(monitor: Monitor, cells: _Cells, diagnoses: dict[str, dict[str, str]], now_utc: datetime) -> bool:
@@ -488,10 +500,12 @@ def _attribute_root_causes(
     cell_map: dict[tuple[UUID, UUID, str], HealthCell],
     now_utc: datetime,
     bandwidth_bad_links: Optional[dict[UUID, set[str]]] = None,
+    homes: Optional[list[Home]] = None,
 ) -> dict[str, dict[str, str]]:
     """Correlate Wired vs Wi-Fi, ISP Path/Bandwidth vs External Web vs Synthetic Apps, and probe check-in."""
     net_by_slug = {(n.group_id, n.slug): n for n in networks}
     diagnoses: dict[str, dict[str, str]] = {}
+    home_of = {member.id: home for home in homes or [] for member in home.members}
 
     for monitor in monitors:
         is_offline = went_quiet(monitor, now_utc) or monitor.status.value == "offline"
@@ -513,7 +527,7 @@ def _attribute_root_causes(
         bw_links = (bandwidth_bad_links or {}).get(monitor.id, set())
 
         if is_offline:
-            _blame_offline_agent(monitor, cells, diagnoses)
+            _blame_offline_agent(monitor, cells, diagnoses, home_of.get(monitor.id))
             continue
         if _blame_tunnel(monitor, cells, diagnoses, now_utc):
             continue
@@ -528,6 +542,49 @@ def _attribute_root_causes(
                 cell.cause = "service"
 
     return diagnoses
+
+
+def _device_faults(
+    db: Session, homes: list[Home], cell_map: dict, networks: list[Network], diagnoses: dict, now_utc: datetime
+) -> set[UUID]:
+    """Reporting agents that lost Wi-Fi, or both links, while another agent at the same home still works.
+
+    Their own cards stay red, but the home network is up, so they do not count against it.
+    """
+    slug_of = {network.id: network.slug for network in networks}
+    # An Android agent has no path checks: its voice stream is what shows its Wi-Fi works.
+    android = {m.id for home in homes for m in home.members if m.platform == "android"}
+    failing: dict[UUID, set[str]] = {}
+    passing: dict[UUID, set[str]] = {}
+    for (monitor_id, network_id, column), cell in cell_map.items():
+        slug = slug_of.get(network_id)
+        if slug not in ("wired", "wifi"):
+            continue
+        if column == ("apps" if monitor_id in android else "internet") and cell.status == "fail":
+            failing.setdefault(monitor_id, set()).add(slug)
+        # The web answering over a link proves the link: what fails there is the tunnel or the server.
+        elif column == "web" and cell.status in ("ok", "degraded"):
+            passing.setdefault(monitor_id, set()).add(slug)
+    found: set[UUID] = set()
+    for home in homes:
+        for monitor in home.reporting():
+            down = failing.get(monitor.id, set()) - passing.get(monitor.id, set())
+            if "wifi" not in down:
+                continue
+            link = None if "wired" in down else "wireless"
+            working = home_correlation.working_neighbours(db, home, monitor, now_utc, link)
+            if not working:
+                continue
+            found.add(monitor.id)
+            seen_by = home_correlation.names(working)
+            what = "connection" if link is None else "Wi-Fi connection"
+            diagnoses[str(monitor.id)] = {
+                "cause": "device",
+                "title": f"Only this device lost its {what}",
+                "summary": f"The home network is up, because {seen_by} still {'works' if len(working) == 1 else 'work'}. "
+                f"The problem is this device's own {what}.",
+            }
+    return found
 
 
 @router.get("/summary", response_model=SummaryResponse)
@@ -622,7 +679,10 @@ def summary(
     _fill_app_cells(db, monitors, networks, cell_map)
     now_utc = datetime.now(timezone.utc)
     mark_stale(tests, cell_map, now_utc)
-    diagnoses = _attribute_root_causes(monitors, networks, cell_map, now_utc, bandwidth_bad_links)
+    quiet = {m.id for m in monitors if went_quiet(m, now_utc) or m.status.value == "offline"}
+    homes = home_correlation.homes(monitors, quiet)
+    diagnoses = _attribute_root_causes(monitors, networks, cell_map, now_utc, bandwidth_bad_links, homes)
+    device_faults = _device_faults(db, homes, cell_map, networks, diagnoses, now_utc)
 
     open_issues = db.scalars(
         select(Issue)
@@ -663,6 +723,14 @@ def summary(
         matrix=list(cell_map.values()),
         open_issues=issue_summaries,
         diagnoses=diagnoses,
+        homes=[
+            HomeOut(
+                status=home.status,
+                agents={str(member.id): home.states[member.id] for member in home.members},
+                device_faults=[str(member.id) for member in home.members if member.id in device_faults],
+            )
+            for home in homes
+        ],
         monitors=[
             {
                 "id": str(s.id),
@@ -891,18 +959,26 @@ def _system_log_out(row: SystemLog, monitor: Monitor) -> ResultOut:
     else:
         status = "info"
     source_label = "Agent" if row.source == "agent" else "Server"
+    name = f"{source_label} {row.subsystem}"
+    network_slug, network_name = "wan", source_label
+    if row.subsystem == home_correlation.LOG_SUBSYSTEM:
+        # Say what the line is about: this device being off is not the home network being down.
+        state = (row.detail or {}).get("state")
+        status = {"reporting": "online", "network": "network_down"}.get(state, "offline")
+        name = "Home network" if state == "network" else "Device status"
+        network_slug, network_name = "home", "Home" if state == "network" else "Device"
     return ResultOut(
         id=row.id,
         external_id=f"syslog-{row.id}",
         test_id=monitor.id,
         test_slug=f"system:{row.subsystem}",
-        test_name=f"{source_label} {row.subsystem}",
+        test_name=name,
         test_kind="system",
         monitor_id=monitor.id,
         monitor_slug=monitor.slug,
         network_id=monitor.id,
-        network_slug="wan",
-        network_name=source_label,
+        network_slug=network_slug,
+        network_name=network_name,
         started_at=row.recorded_at,
         finished_at=row.recorded_at,
         status=status,

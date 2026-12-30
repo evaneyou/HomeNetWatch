@@ -196,7 +196,9 @@ function LogRow({ row }: { row: Result }) {
       ? `/airwaves?agent=${row.monitor_id}`
       : row.test_kind === "rtnp"
         ? `/monitors/${row.monitor_id}?detail=isp&link=${row.network_slug === "wifi" ? "wireless" : "wired"}&check=rtnp:${row.test_slug}`
-        : `/tests/${row.test_id}`;
+        : row.test_slug === "system:availability"
+          ? `/monitors/${row.monitor_id}`
+          : `/tests/${row.test_id}`;
   const isNotice = row.status === "info";
   return (
     <tr className={isNotice ? "muted" : undefined}>
@@ -205,7 +207,7 @@ function LogRow({ row }: { row: Result }) {
         <Link to={href} className={isNotice ? "muted" : undefined}>
           {checkLabel({ slug: row.test_slug, name: row.test_name })}
         </Link>
-        {row.test_kind === "airwave" && row.message ? (
+        {(row.test_kind === "airwave" || row.test_slug === "system:availability") && row.message ? (
           <div className="muted" style={{ fontSize: "0.78rem" }}>
             {row.message}
           </div>

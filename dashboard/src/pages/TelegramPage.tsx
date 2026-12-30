@@ -38,8 +38,8 @@ type Chat = { id: string; name: string; type: string };
 type Flag = "notify_network" | "notify_pi" | "notify_server" | "notify_app" | "notify_recovery";
 
 const KINDS: { key: Exclude<Flag, "notify_recovery">; title: string; text: string }[] = [
-  { key: "notify_network", title: "Network outages", text: "The internet is down on the wired or Wi-Fi link, or many web services cannot be reached." },
-  { key: "notify_pi", title: "Pi problems", text: "A Pi goes offline, runs hot, is nearly out of disk space or reports an error." },
+  { key: "notify_network", title: "Network outages", text: "The home network is down (every device there stops reporting together), a link loses the internet, or many web services cannot be reached." },
+  { key: "notify_pi", title: "Device problems", text: "A Pi or an NVIDIA Shield goes offline while the home network is up, runs hot, is nearly out of disk space or reports an error." },
   { key: "notify_server", title: "Server problems", text: "The server is nearly out of disk space or database connections, or keeps returning errors." },
   { key: "notify_app", title: "Application health", text: "A voice, video or other application check keeps failing." },
 ];
@@ -159,7 +159,7 @@ export default function TelegramPage() {
       <div className="tg-head">
         <div>
           <h2 className="page-title">Configure Telegram</h2>
-          <p className="page-sub">Get a Telegram message when the network, a Pi or the server has a serious problem, and another when it clears.</p>
+          <p className="page-sub">Get a Telegram message when the network, a device or the server has a serious problem, and another when it clears.</p>
         </div>
         <span className={`tg-status ${statusClass}`} role="status">
           <i aria-hidden="true" />

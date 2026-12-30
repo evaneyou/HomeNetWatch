@@ -32,6 +32,7 @@
   --coral: #FF8A7A;  /* down */
   --lav: #B7A8F5;    /* not tested yet */
   --lav-soft: #D9D0FF;
+  --off: #8E88AB;    /* the device is off, the network is not */
 
   --display: "Fredoka", ui-rounded, "Nunito", system-ui, sans-serif;
   --body: "Nunito", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -96,6 +97,7 @@
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--mint); }
 .dot.slow { background: var(--sun); }
 .dot.down { background: var(--coral); }
+.dot.offline { background: var(--off); }
 .dot.unknown { background: none; border: 2px dashed var(--lav); }
 
 .probe-grid {
@@ -218,6 +220,7 @@
 .probe:nth-child(even) .orb { border-radius: 45% 55% 40% 60% / 55% 45% 55% 45%; }
 .orb.mood-curious { --orb-a: #D9D0FF; --orb-b: #9BE3C6; }
 .orb.mood-slow    { --orb-a: #FFF0C2; --orb-b: #FFD36E; animation-duration: 6s; }
+.orb.mood-offline { --orb-a: #C9C4DC; --orb-b: #8E88AB; animation-duration: 9s; }
 .orb.mood-down    { --orb-a: #FFD0C8; --orb-b: #FF8A7A; animation-duration: 7s; }
 .orb svg { width: 64px; height: 44px; fill: none; stroke: var(--bg); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
 .orb svg .eye { fill: var(--bg); stroke: none; }
@@ -396,6 +399,7 @@
 }
 .home-hero.mood-curious { --m: var(--lav); }
 .home-hero.mood-slow { --m: var(--sun); }
+.home-hero.mood-offline { --m: var(--off); }
 .home-hero.mood-down { --m: var(--coral); }
 
 .home-hero-orb { position: relative; flex: none; width: 124px; height: 124px; display: grid; place-items: center; }

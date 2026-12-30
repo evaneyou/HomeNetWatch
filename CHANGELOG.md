@@ -33,6 +33,12 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
 
 ### Changed
 
+- **One device offline is no longer shown as the network being down:** agents at the same home now vouch for each
+  other. If the NVIDIA Shield is off while the Pi reports (or the other way round), the alert is a warning about that
+  device, the Home headline stays about the network, and the card, the legend and the log say **Device offline**. When
+  every device goes quiet together, one critical "The home network is down" alert replaces the separate ones. A device
+  that alone loses its connection is reported as that device's problem. The log now has a line when a device goes
+  offline and when it is back, and a failed check there reads "Failed" instead of "Offline".
 - **Landing page rewritten as a project showcase:** `site/` now explains in plain words how the system works, how it
   was built and how it is secured. The design is unchanged.
 - **The dashboard loads faster:** every page but Home now downloads when it is first opened, so the first visit

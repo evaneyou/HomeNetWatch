@@ -8,7 +8,8 @@ import type { HealthCell, Issue, MonitorAdmin, Summary, User } from "../types";
 import "../overview.css";
 
 type CheckState = "ok" | "slow" | "down" | "unknown";
-type Mood = "happy" | "curious" | "slow" | "down";
+// "offline" is a device that is off. "down" is a network or a check that fails.
+type Mood = "happy" | "curious" | "slow" | "offline" | "down";
 
 const CHECKS: { key: "wired" | "wifi" | "web" | "apps"; label: string; icon: string; column: string }[] = [
   { key: "wifi", label: "Wi-Fi", icon: "wifi", column: "wifi-main" },
@@ -28,6 +29,7 @@ const MOOD_LABEL: Record<Mood, string> = {
   happy: "Happy",
   curious: "Mostly happy, some checks not tested yet",
   slow: "A little slow",
+  offline: "This device is offline",
   down: "Something is down",
 };
 
@@ -35,6 +37,7 @@ const MOOD_COLOR_NAME: Record<Mood, string> = {
   happy: "Mint Green · Happy",
   curious: "Lavender & Mint · Waiting on Tests",
   slow: "Amber · Running Slow",
+  offline: "Grey · Device Offline",
   down: "Coral Red · Attention Needed",
 };
 
@@ -55,7 +58,7 @@ const ANDROID_WIFI_DETAIL: Record<CheckState, string> = {
 };
 const ANDROID_WIFI_WHAT = "Voice stream and Speed Test over Wi-Fi";
 
-const MOOD_RANK: Record<Mood, number> = { down: 0, slow: 1, curious: 2, happy: 3 };
+const MOOD_RANK: Record<Mood, number> = { down: 0, offline: 1, slow: 2, curious: 3, happy: 4 };
 const STATE_RANK: Record<CheckState, number> = { unknown: -1, ok: 0, slow: 1, down: 2 };
 
 function mapState(status: string | undefined): CheckState {
@@ -247,6 +250,26 @@ function DeviceArt({ android }: { android: boolean }) {
   );
 }
 
+/**
+ * The mood of the home network itself. A device that is off, or that alone lost its connection, says nothing
+ * about the network while another device at the same home still works, so it is left out.
+ */
+function networkMood(homes: Summary["homes"], locations: { id: string; mood: Mood }[]): Mood | null {
+  if (locations.length === 0) return null;
+  if ((homes ?? []).some((home) => home.status === "down")) return "down";
+  const moods = locations
+    .filter(({ id }) => {
+      const home = (homes ?? []).find((item) => id in item.agents);
+      if (!home) return true;
+      if (home.status !== "up") return home.agents[id] === "unknown";
+      return home.agents[id] === "reporting" && !home.device_faults.includes(id);
+    })
+    .map((location) => location.mood);
+  // Every reporting device has its own fault, yet each is vouched for by another: the network is up.
+  if (moods.length === 0) return "happy";
+  return moods.reduce((worst, mood) => (MOOD_RANK[mood] < MOOD_RANK[worst] ? mood : worst));
+}
+
 function Face({ mood }: { mood: Mood }) {
   return (
     <svg viewBox="0 0 64 44" aria-hidden="true">
@@ -254,7 +277,7 @@ function Face({ mood }: { mood: Mood }) {
       <circle className="eye" cx="46" cy="12" r="3" />
       {mood === "happy" ? <path d="M20 28q12 12 24 0" /> : null}
       {mood === "down" ? <path d="M20 36q12-10 24 0" /> : null}
-      {mood === "curious" || mood === "slow" ? <path d="M24 32h16" /> : null}
+      {mood === "curious" || mood === "slow" || mood === "offline" ? <path d="M24 32h16" /> : null}
     </svg>
   );
 }
@@ -310,10 +333,21 @@ function viewOf(data: Summary, regionById: Map<string, string | null>) {
     let blurb = "Everything here is happy and humming.";
     let reason = `The remote probe is online and all active checks (${join(checks.map((check) => check.label))}) are passing within their latency, jitter, and packet-loss thresholds.`;
     if (offline) {
+      const state = (data.homes ?? []).find((home) => monitor.id in home.agents)?.agents[monitor.id] ?? "unknown";
+      const heard = monitor.last_seen_at ? `Last heard from at ${when(monitor.last_seen_at)}. ` : "";
+      mood = state === "network" ? "down" : "offline";
+      blurb =
+        state === "network"
+          ? "The home network looks down: every device here stopped reporting at the same time."
+          : state === "device"
+            ? "This device is offline. The problem is the device, not the home network."
+            : "This device is offline. Nothing else here can tell whether the home network is up.";
+      if (state === "checking") blurb = "This device has stopped reporting. Checking whether the home network is affected.";
+      reason = `${heard}${diag?.summary ?? "This device has stopped checking in."}`;
+    } else if (diag?.cause === "device") {
       mood = "down";
-      blurb = "Remote probe is offline and has stopped checking in.";
-      reason =
-        `The face is coral red with a frown because the remote ${android ? "Android" : "Raspberry Pi"} probe has stopped checking in${monitor.last_seen_at ? ` (last heard from at ${when(monitor.last_seen_at)})` : ""}, so live network health cannot be verified.`;
+      blurb = `${diag.title}. The home network is up.`;
+      reason = diag.summary;
     } else if (diag?.cause === "bandwidth" && (down.length > 0 || slow.length > 0)) {
       mood = down.length > 0 ? "down" : "slow";
       blurb = "ISP bandwidth drop is degrading Wired, Wi-Fi, and Apps.";
@@ -400,6 +434,7 @@ const HERO_WORD: Record<Mood, string> = {
   happy: "happy",
   curious: "warming up",
   slow: "a little slow",
+  offline: "not reporting",
   down: "having trouble",
 };
 
@@ -529,7 +564,11 @@ export default function OverviewPage() {
     return webMetric(data.matrix, monitorId);
   };
 
-  const overall: Mood | null = view.locations.length > 0 ? view.locations[0].mood : null;
+  const overall = networkMood(data.homes, view.locations);
+  const networkDown = (data.homes ?? []).some((home) => home.status === "down");
+  // Devices that are off while their home network is up: named beside the headline, not counted in it.
+  const devicesOff = view.locations.filter((location) => location.mood === "offline");
+  const troubled = view.locations.find((location) => location.mood === overall);
   const online = view.locations.filter((location) => location.probeOnline).length;
   const openCount = data.open_issues.length;
   // The same problem can open several times in a row: show it once, newest first, with how often it happened.
@@ -575,7 +614,7 @@ export default function OverviewPage() {
             <h1>
               Your home network is{" "}
               <span className="home-word">
-                {HERO_WORD[overall]}
+                {networkDown ? "down" : HERO_WORD[overall]}
                 <svg viewBox="0 0 120 12" preserveAspectRatio="none" aria-hidden="true">
                   <path pathLength={1} d="M2 7c10-8 18 8 29 0s19 8 29 0 19 8 29 0 19 7 29 0" />
                 </svg>
@@ -591,20 +630,27 @@ export default function OverviewPage() {
               {online} of {view.locations.length} {view.locations.length === 1 ? "agent" : "agents"} reporting
             </li>
             <li>
-              {openCount === 0 && (overall === "down" || overall === "slow") ? (
+              {openCount === 0 && troubled && (overall === "down" || overall === "slow") ? (
                 // Trouble on a card with nothing in the issues list: point at the card, not at "No open issues".
-                <Link to={`/monitors/${view.locations[0].id}`}>See what is wrong</Link>
+                <Link to={`/monitors/${troubled.id}`}>See what is wrong</Link>
               ) : (
                 <Link to="/issues">{openCount === 0 ? "No open issues" : `${openCount} open ${openCount === 1 ? "issue" : "issues"}`}</Link>
               )}
             </li>
+            {devicesOff.map((location) => (
+              <li key={location.id}>
+                <span className="dot offline" />
+                <Link to={`/monitors/${location.id}`}>{location.name} is offline</Link>
+              </li>
+            ))}
             <li>Checked {when(data.generated_at)}</li>
           </ul>
         </div>
         <ul className="legend" aria-label="What the colors mean">
           <li><span className="dot ok" />Happy</li>
           <li><span className="dot slow" />Slow</li>
-          <li><span className="dot down" />Down</li>
+          <li><span className="dot down" />Network down</li>
+          <li><span className="dot offline" />Device offline</li>
           <li><span className="dot unknown" />Not tested yet</li>
         </ul>
         <div className="home-wave w1" aria-hidden="true">
@@ -654,7 +700,7 @@ export default function OverviewPage() {
                   <p className="orb-popover-why">{location.reason}</p>
                   <ul className="orb-popover-list">
                     <li>
-                      <span className={`dot ${location.probeOnline ? "ok" : "down"}`} />
+                      <span className={`dot ${location.probeOnline ? "ok" : "offline"}`} />
                       <span>
                         <strong>Remote Probe:</strong> {location.probeOnline ? "Online & checking in" : "Offline, not checking in"}
                       </span>

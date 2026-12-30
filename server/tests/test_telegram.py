@@ -357,8 +357,11 @@ def test_the_hourly_limit_holds_messages_back(db, monkeypatch):
     monkeypatch.setattr(alerts, "MAX_PER_HOUR", 2)
     out = Outbox()
     names = [f"Many Pi {i} {uuid.uuid4().hex[:4]}" for i in range(4)]
-    for name in names:
-        _offline_pi(db, name)
+    for index, name in enumerate(names):
+        # Each in its own home: agents of one home that go quiet together are a single alert.
+        monitor = _offline_pi(db, name)
+        monitor.latitude, monitor.longitude = 10.0 + index, 10.0
+    db.commit()
     counts = alerts.run_cycle(db, sender=out)
     assert counts["sent"] == 2 and counts["limited"] >= 1
     later = alerts.run_cycle(db, now=datetime.now(timezone.utc) + timedelta(hours=1, minutes=1), sender=out)

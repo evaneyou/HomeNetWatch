@@ -43,7 +43,7 @@ problem starts: DNS, TCP, TLS, the server's first byte, the measurement tunnel, 
   voice/video quality, packet drop, latency and speed reports (with per-sensor views and CSV export),
   plus an on-demand **Determine Root Cause** analysis powered by Google Gemini.
 - **Telegram alerts & hierarchical correlation.** Real-time notifications that enforce a top-down root-cause
-  hierarchy (`pi-offline` → shared WAN outage / ISP bandwidth collapse → single-link fault → measurement
+  hierarchy (home network down → one device offline → shared WAN outage / ISP bandwidth collapse → single-link fault → measurement
   tunnel down → individual application failure) so downstream alert noise is suppressed automatically.
 - **Wi-Fi scans and Airwaves Security.** Dual-radio scanning (`iw` and Kismet), channel graphs, evil-twin
   and mesh OUI trust detection, a Security tab for filtered Kismet WIDS alerts, and on-demand wired LAN

@@ -33,10 +33,11 @@ HomeNetWatch behavior digest (authoritative for Fault Simulation). Reason only f
 ## Overview matrix (GET /api/v1/summary)
 Columns per link: internet (path + librespeed), web (public HTTP quorum), apps (synthetic).
 Diagnosis cause labels (monitor and/or cell):
-- agent — probe offline / not reporting
+- agent — this device is offline / not reporting (home network up, or nothing else there can tell)
+- device — the device is reporting but it alone lost Wi-Fi or both links; another agent at the home works
 - tunnel — public web OK (or access healthy) but tunnel-backed path/apps fail or handshake stale
 - bandwidth — librespeed collapse (often both links)
-- wan — both links internet/web/apps bad (shared upstream ISP)
+- wan — both links internet/web/apps bad (shared upstream ISP), or every agent of a home went quiet together
 - server — web OK both links but path/apps bad (receiver/server-side narrative)
 - wifi / wired — single-link degradation while sibling healthy
 - service — residual per-service web/apps fault
@@ -46,11 +47,16 @@ Order: resolve stale → refresh WG handshakes → pi_conditions → network_con
 server_conditions → app_conditions.
 
 ### Pi / tunnel conditions
-- pi-offline:{monitor_id} — no last_seen_at within ~3× health interval (min 5m)
+- pi-offline:{monitor_id} — no last_seen_at within ~3× health interval (min 5m). Agents at the same home
+  vouch for each other: warning ("only this device") when another agent still reports, critical when
+  nothing else there can tell. Not opened when the whole home went quiet together (net-home-down).
 - tunnel-down:{monitor_id}:wired|wireless — handshake stale, Pi still online
 - pi-temp, pi-disk, pi-error — from latest MonitorHealth
 
 ### Network hierarchy (network_conditions)
+0. net-home-down:{home} — two or more agents of one home stopped reporting within 3 minutes of each
+   other and none is heard since: the home internet or power is out. Replaces their pi-offline alerts.
+   net-down below becomes a device-only warning when another agent at the home still passes its checks.
 1. net-down:{monitor}:wan — BOTH links path-down AND no recent public web on the link
 2. net-bandwidth:{monitor}:wan — librespeed bad on both links, OR one link BW bad + sibling
    path degraded / ≥2 failing synthetic flows
@@ -91,7 +97,9 @@ server_conditions → app_conditions.
 - Wi-Fi only: public web OK, path/apps fail, handshake stale → tunnel-down:wireless; Overview
   cause tunnel; net-down:wifi suppressed; apps may be suppressed.
 - Wi-Fi radio/AP down: public web fail + path fail on wifi, wired healthy → wifi / net-down:wifi.
-- Pi powered off → pi-offline; matrix agent; no tunnel-down (Pi not online).
+- Pi or NVIDIA Shield powered off while the other reports → pi-offline (warning); Home headline stays
+  about the network and that card reads "device offline"; no tunnel-down (agent not online).
+- Home internet or power out → every agent quiet together → one net-home-down; Home headline "down".
 - ISP restored but wg1 still stale → access OK + tunnel fails → recovery restore ~60s; until then
   Overview still shows tunnel on wireless.
 """

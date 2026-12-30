@@ -1,14 +1,16 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 
-type StatusKind = "ok" | "degraded" | "offline" | "info" | "unknown";
+type StatusKind = "ok" | "degraded" | "offline" | "device" | "info" | "unknown";
 
 const PRESENTATION: Record<string, { kind: StatusKind; label: string }> = {
   ok: { kind: "ok", label: "Ok" },
   online: { kind: "ok", label: "Online" },
   degraded: { kind: "degraded", label: "Degraded" },
-  fail: { kind: "offline", label: "Offline" },
-  offline: { kind: "offline", label: "Offline" },
+  // A failed check, a home network that is down and a device that is off are three different things.
+  fail: { kind: "offline", label: "Failed" },
+  network_down: { kind: "offline", label: "Network down" },
+  offline: { kind: "device", label: "Device offline" },
   info: { kind: "info", label: "Notice" },
   software: { kind: "info", label: "Software" },
   unknown: { kind: "unknown", label: "Unknown" },
@@ -61,6 +63,15 @@ function OfflineIcon() {
   );
 }
 
+function DeviceOfflineIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 4.2v7.2" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+      <path d="M7.6 7.1a7 7 0 1 0 8.8 0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 function InfoIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -89,6 +100,7 @@ function MarkIcon({ kind }: { kind: StatusKind }) {
   if (kind === "ok") return <OkIcon />;
   if (kind === "degraded") return <DegradedIcon />;
   if (kind === "offline") return <OfflineIcon />;
+  if (kind === "device") return <DeviceOfflineIcon />;
   if (kind === "info") return <InfoIcon />;
   return <UnknownIcon />;
 }

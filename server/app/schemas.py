@@ -456,6 +456,16 @@ class IssueSummary(BaseModel):
     test_name: Optional[str] = None
 
 
+class HomeOut(BaseModel):
+    """One home and what its agents, taken together, say about its network."""
+
+    status: str  # up | down | unknown
+    # reporting | device (only it is off) | network (the home is off) | unknown | checking, by agent id.
+    agents: dict[str, str]
+    # Reporting agents whose own connection is down while another agent at the home works.
+    device_faults: list[str] = Field(default_factory=list)
+
+
 class SummaryResponse(BaseModel):
     generated_at: datetime
     matrix: list[HealthCell]
@@ -463,6 +473,7 @@ class SummaryResponse(BaseModel):
     monitors: list[dict[str, Any]]
     networks: list[dict[str, Any]]
     diagnoses: dict[str, dict[str, str]] = Field(default_factory=dict)
+    homes: list[HomeOut] = Field(default_factory=list)
 
 
 class ResultOut(BaseModel):

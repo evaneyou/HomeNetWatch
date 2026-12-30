@@ -380,8 +380,9 @@ def seed(db: Session) -> None:
             token_hash=token_hash(_monitor_token("pi-office")),
             status=MonitorStatus.online,
             last_seen_at=datetime.now(timezone.utc) - timedelta(minutes=2),
-            latitude=40.7484,
-            longitude=-73.9857,
+            # The same house as the living room Pi, so each can vouch for the home network when the other is quiet.
+            latitude=40.7581,
+            longitude=-73.9853,
             location_label="Office",
         ),
     ]

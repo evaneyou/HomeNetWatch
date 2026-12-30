@@ -879,6 +879,7 @@ button:hover,
 .status-mark-ok { --mark: #3fa266; }
 .status-mark-degraded { --mark: #f1b467; }
 .status-mark-offline { --mark: #e34671; }
+.status-mark-device { --mark: var(--muted); }
 .status-mark-info { --mark: var(--muted); }
 .status-mark-unknown { --mark: var(--unknown); }
 

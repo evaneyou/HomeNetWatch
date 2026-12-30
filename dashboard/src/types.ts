@@ -50,6 +50,12 @@ export type Summary = {
   matrix: HealthCell[];
   open_issues: IssueSummary[];
   diagnoses?: Record<string, { cause: string; title: string; summary: string }>;
+  /** One entry per home: agents that watch the same network, and whether that network is up. */
+  homes?: {
+    status: "up" | "down" | "unknown";
+    agents: Record<string, "reporting" | "device" | "network" | "unknown" | "checking">;
+    device_faults: string[];
+  }[];
   monitors: {
     id: string;
     slug: string;

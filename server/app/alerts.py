@@ -23,6 +23,8 @@ from sqlalchemy.orm import Session
 
 from app import fault_locator, telegram
 from app.path_enrich import enrich_hops
+from app.services import home_correlation
+from app.services.home_correlation import Home
 from app.models import (
     AlertEvent,
     ApInventory,
@@ -64,6 +66,8 @@ class Condition:
     title: str
     detail: str = ""
     debounce_s: int = 0
+    # Covered by a wider network alert: an alert already open for it stays open, but no new one is raised.
+    covered: bool = False
 
 
 # ---- what the server saw about itself
@@ -286,12 +290,44 @@ def _link_states(
     return link_states, facts
 
 
+def _device_link_condition(
+    db: Session, now: datetime, monitor: Monitor, home: Optional[Home], kind: str, since: Optional[datetime]
+) -> Optional[Condition]:
+    """A lost connection that another agent at the same home does not see: this device's fault, not the home's.
+
+    `kind` is "wan" for both links, "wifi" or "wired". Wired is judged only together with Wi-Fi, because no
+    other agent can vouch for a home's Ethernet.
+    """
+    if kind == "wired":
+        return None
+    working = home_correlation.working_neighbours(db, home, monitor, now, "wireless" if kind == "wifi" else None)
+    if not working:
+        return None
+    seen_by = home_correlation.names(working)
+    works = "works" if len(working) == 1 else "work"
+    if kind == "wifi":
+        title = f"{monitor.name} lost its Wi-Fi connection"
+        detail = f"Only this device is affected: the home Wi-Fi is up, because {seen_by} still {works} on it."
+    else:
+        title = f"{monitor.name} lost its internet connection"
+        detail = f"Only this device is affected: the home network is up, because {seen_by} still {works}."
+    return Condition(
+        key=f"net-down:{monitor.id}:{kind}",
+        category="network",
+        severity="warning",
+        title=title,
+        detail=detail + (f" Since {_utc(since)}." if since else ""),
+        debounce_s=60,
+    )
+
+
 def _wan_condition(
     db: Session,
     now: datetime,
     monitor: Monitor,
     link_states: dict[str, dict],
     facts: dict[str, fault_locator.LinkFacts],
+    home: Optional[Home] = None,
 ) -> Optional[Condition]:
     """One alert for the whole internet connection, when both links share the fault (levels 2a to 2c)."""
     monitor_id = monitor.id
@@ -302,7 +338,7 @@ def _wan_condition(
     # Level 2a: Both links down -> single WAN outage alert
     if wired_st and wifi_st and wired_st["down"] and wifi_st["down"]:
         since = min((s for s in (wired_st["down_since"], wifi_st["down_since"]) if s is not None), default=None)
-        return Condition(
+        return _device_link_condition(db, now, monitor, home, "wan", since) or Condition(
             key=f"net-down:{monitor_id}:wan",
             category="network",
             severity="critical",
@@ -358,13 +394,14 @@ def _single_link_condition(
     kind: str,
     st: dict,
     facts: dict[str, fault_locator.LinkFacts],
+    home: Optional[Home] = None,
 ) -> Optional[Condition]:
     """The highest fault on one link (level 3): down, then bandwidth, then degraded, then web services."""
     monitor_id = monitor.id
     name = monitor.name
     if st["down"]:
         since = st["down_since"]
-        return Condition(
+        return _device_link_condition(db, now, monitor, home, kind, since) or Condition(
             key=f"net-down:{monitor_id}:{kind}",
             category="network",
             severity="critical",
@@ -433,19 +470,37 @@ def _airwave_conditions(db: Session, offline_ids: set) -> list[Condition]:
     return out
 
 
+def _home_down_condition(home: Home) -> Condition:
+    quiet = [m for m in home.members if home.states[m.id] == "network"]
+    since = home.went_down_at()
+    return Condition(
+        key=f"net-home-down:{home.key}",
+        category="network",
+        severity="critical",
+        title="The home network is down",
+        detail=f"{home_correlation.names(quiet)} stopped reporting at the same time, so the internet connection or the "
+        "power at home is probably out." + (f" No report since {_utc(since)}." if since else ""),
+        # A server that was itself down finds every agent quiet when it starts. Give them time to check in.
+        debounce_s=90,
+    )
+
+
 def network_conditions(
     db: Session,
     now: datetime,
     offline_ids: set,
     suppressed_links: Optional[set[tuple[object, str]]] = None,
+    homes: Optional[list[Home]] = None,
 ) -> list[Condition]:
     """Evaluate network conditions with a strict top-down root-cause hierarchy:
+    0. Every agent of a home went quiet together -> single `net-home-down:{home}`
     1. Both links down -> single `net-down:{monitor_id}:wan`
     2. Bandwidth collapse across WAN (both links, or one link + sibling path/apps failing) -> `net-bandwidth:{monitor_id}:wan`
     3. Both links path-degraded -> single `net-degraded:{monitor_id}:wan`
     4. Single-link fault -> highest of `net-down`, `net-bandwidth`, `net-degraded`, `net-services` on that link.
     """
-    out: list[Condition] = []
+    home_of = {monitor.id: home for home in homes or [] for monitor in home.members}
+    out: list[Condition] = [_home_down_condition(home) for home in homes or [] if home.status == "down"]
     tests_by_link = _enabled_tests_by_link(db, offline_ids)
     monitors, monitor_kinds = tests_by_link[4], tests_by_link[5]
 
@@ -454,7 +509,8 @@ def network_conditions(
             db, now, monitor, monitor_kinds.get(monitor_id, set()), tests_by_link, suppressed_links
         )
 
-        wan = _wan_condition(db, now, monitor, link_states, facts)
+        home = home_of.get(monitor_id)
+        wan = _wan_condition(db, now, monitor, link_states, facts, home)
         if wan is not None:
             out.append(wan)
             if suppressed_links is not None:
@@ -464,7 +520,7 @@ def network_conditions(
 
         # Level 3: Single-link faults (only the highest fault per link fires)
         for kind, st in link_states.items():
-            condition = _single_link_condition(db, now, monitor, kind, st, facts)
+            condition = _single_link_condition(db, now, monitor, kind, st, facts, home)
             if condition is None:
                 continue
             out.append(condition)
@@ -475,26 +531,37 @@ def network_conditions(
     return out
 
 
-def pi_conditions(db: Session, now: datetime) -> tuple[list[Condition], set]:
-    """The Pi is offline, hot, short of disk, or reporting an error. Also returns which Pis are offline."""
+def _offline_ids(monitors: list[Monitor], now: datetime) -> set:
+    """The agents that have been quiet long enough to alert on."""
+    return {
+        monitor.id
+        for monitor in monitors
+        if monitor.last_seen_at is not None
+        and now - monitor.last_seen_at > timedelta(seconds=max(300, 3 * int(monitor.health_interval_seconds or 60)))
+    }
+
+
+def _offline_condition(home: Home, monitor: Monitor) -> Condition:
+    """An agent is offline. A warning when its home network is known to be up, critical when nothing can tell."""
+    state = home.states[monitor.id]
+    return Condition(
+        key=f"pi-offline:{monitor.id}",
+        category="pi",
+        severity="warning" if state == "device" else "critical",
+        title=f"{monitor.name} is offline",
+        detail=f"{home_correlation.offline_detail(home, monitor)} No report since {_utc(monitor.last_seen_at)}.",
+        # With other agents at home, wait to see whether they go quiet too: that is one network alert instead.
+        debounce_s=120 if len(home.members) > 1 else 0,
+        covered=state == "network",
+    )
+
+
+def pi_conditions(db: Session, now: datetime, homes: list[Home]) -> list[Condition]:
+    """An agent is offline, hot, short of disk, or reporting an error."""
     out: list[Condition] = []
-    offline: set = set()
-    for monitor in db.scalars(select(Monitor).where(Monitor.token_hash.is_not(None), Monitor.token_hash != "")).all():
-        limit = timedelta(seconds=max(300, 3 * int(monitor.health_interval_seconds or 60)))
-        seen = monitor.last_seen_at
-        if seen is None:
-            continue
-        if now - seen > limit:
-            offline.add(monitor.id)
-            out.append(
-                Condition(
-                    key=f"pi-offline:{monitor.id}",
-                    category="pi",
-                    severity="critical",
-                    title=f"{monitor.name} is offline",
-                    detail=f"No report from the Pi since {_utc(seen)}.",
-                )
-            )
+    for home, monitor in [(home, monitor) for home in homes for monitor in home.members]:
+        if home.states[monitor.id] != "reporting":
+            out.append(_offline_condition(home, monitor))
             continue
         out.extend(_tunnel_down_conditions(db, monitor, now))
         health = db.scalar(
@@ -537,7 +604,7 @@ def pi_conditions(db: Session, now: datetime) -> tuple[list[Condition], set]:
                     debounce_s=600,
                 )
             )
-    return out, offline
+    return out
 
 
 def _tunnel_down_conditions(db: Session, monitor: Monitor, now: datetime) -> list[Condition]:
@@ -748,15 +815,23 @@ def _resolve_stale_issues(db: Session, now: datetime) -> None:
         db.flush()
 
 
+def current_homes(db: Session, now: datetime) -> list[Home]:
+    """The enrolled agents grouped by home, with what each one's silence means."""
+    monitors = list(db.scalars(select(Monitor).where(Monitor.token_hash.is_not(None), Monitor.token_hash != "")).all())
+    return home_correlation.homes(monitors, _offline_ids(monitors, now))
+
+
 def evaluate(db: Session, now: datetime) -> list[Condition]:
     from app.wireguard_tunnel import refresh_handshakes
 
     _resolve_stale_issues(db, now)
     monitors = list(db.scalars(select(Monitor).where(Monitor.token_hash.is_not(None), Monitor.token_hash != "")).all())
     refresh_handshakes(db, monitors)
-    pi, offline = pi_conditions(db, now)
+    offline = _offline_ids(monitors, now)
+    homes = home_correlation.homes(monitors, offline)
+    pi = pi_conditions(db, now, homes)
     suppressed_links: set[tuple[object, str]] = set()
-    net = network_conditions(db, now, offline, suppressed_links)
+    net = network_conditions(db, now, offline, suppressed_links, homes)
     return [*net, *pi, *server_conditions(now), *app_conditions(db, now, offline, suppressed_links)]
 
 
@@ -803,6 +878,7 @@ def run_cycle(db: Session, now: Optional[datetime] = None, sender: Optional[Send
     """One pass. Returns counts, for logging and tests."""
     now = now or datetime.now(timezone.utc)
     _resolve_stale_issues(db, now)
+    home_correlation.log_changes(db, current_homes(db, now), now)
     send = sender or telegram.send
     row = get_settings_row(db)
     counts = {"opened": 0, "resolved": 0, "sent": 0, "failed": 0, "limited": 0}
@@ -820,6 +896,12 @@ def run_cycle(db: Session, now: Optional[datetime] = None, sender: Optional[Send
 
     for key, cond in firing.items():
         event = active.get(key)
+        # The network alert speaks for this one, unless network alerts are turned off.
+        if cond.covered and "network" in allowed:
+            if event is not None and event.status == "pending":
+                db.delete(event)
+                del active[key]
+            continue
         if event is None:
             event = AlertEvent(
                 key=key,

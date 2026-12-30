@@ -706,7 +706,8 @@
   }
 }
 
-/* The daily history as a grid of coloured days. */
+/* The daily history as a grid of coloured days. The squares grow to fill the panel;
+   --cell is the smallest they get before the grid scrolls sideways. */
 .kpi-heat {
   --cell: 20px;
   position: relative;
@@ -721,11 +722,12 @@
 .kpi-heat-body {
   display: grid;
   gap: 4px;
-  width: max-content;
+  min-width: max-content;
 }
 
 .kpi-heat-months {
   display: grid;
+  grid-template-columns: repeat(31, minmax(var(--cell), 1fr));
   gap: 4px;
   margin-left: 52px;
   height: 14px;
@@ -748,19 +750,28 @@
 .kpi-heat-days {
   display: grid;
   gap: 4px;
+  flex: none;
+  align-items: center;
   width: 46px;
   color: var(--k-muted);
   font-size: 11px;
   font-weight: 700;
-  line-height: var(--cell);
+  line-height: 1;
   white-space: nowrap;
 }
 
 .kpi-heat-grid {
   display: grid;
+  flex: 1;
   grid-auto-flow: row;
-  grid-template-columns: repeat(31, var(--cell));
+  grid-template-columns: repeat(31, minmax(var(--cell), 1fr));
   gap: 4px;
+}
+
+.kpi-heat-grid .kpi-cell {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
 }
 
 .kpi-cell {

@@ -379,7 +379,8 @@ def seed(db: Session) -> None:
             name="Pi Office",
             token_hash=token_hash(_monitor_token("pi-office")),
             status=MonitorStatus.online,
-            last_seen_at=datetime.now(timezone.utc) - timedelta(minutes=2),
+            # Quiet for long enough that it clearly went offline on its own, not together with the living room Pi.
+            last_seen_at=datetime.now(timezone.utc) - timedelta(minutes=10),
             # The same house as the living room Pi, so each can vouch for the home network when the other is quiet.
             latitude=40.7581,
             longitude=-73.9853,

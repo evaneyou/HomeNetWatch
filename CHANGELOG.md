@@ -55,6 +55,10 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
 
 ### Fixed
 
+- **Path View controls lost their styling:** opening Path View without visiting Airwaves first showed two full-width
+  dropdowns and a small grey **Trace** button, because the page did not load the styles it shares with Airwaves. The
+  dropdowns and the button sit in one row beside the title again. Agent and destination names are no longer cut off;
+  on a phone the destination has a row of its own.
 - **Android install is Chrome's own one-tap prompt again:** the dashboard cancelled the install prompt Chrome
   presents on an installable site and put its own card in its place, whose button could only wait for Chrome ("Getting
   ready…") and then list menu taps. Chrome's prompt is no longer cancelled, so it appears by itself with an Install

@@ -8,6 +8,8 @@ import BgpPath, { bgpVerdict } from "./BgpPath";
 import PathFlow from "./PathFlow";
 import SelectMenu from "./SelectMenu";
 import WaitButton from "./WaitButton";
+// The header, dropdowns and Trace button use the Airwaves styles, so this page must load them itself.
+import "../airwaves.css";
 import "../pathview.css";
 
 export type PathHop = {

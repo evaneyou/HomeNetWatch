@@ -13,6 +13,7 @@ import logging
 import uuid
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+from time import monotonic
 from typing import Any, Callable, Optional
 
 from sqlalchemy import delete, select
@@ -54,8 +55,13 @@ _NO_SYNC = {"synchronize_session": False}
 _METRIC_KEYS = ("rtt_ms", "loss_pct", "total_ms", "up_mbps", "down_mbps")
 
 
+# The container prints warnings but not info lines, so a slow run is the only one that leaves a trace in its log.
+SLOW_RUN_SECONDS = 60.0
+
+
 def run_retention() -> None:
     db = SessionLocal()
+    began = monotonic()
     try:
         # Commit after each step. As one transaction this ran for 16 minutes after a restart and held row
         # locks on the health rows it had deleted, so every agent health report failed until it finished.
@@ -66,6 +72,9 @@ def run_retention() -> None:
         raise
     finally:
         db.close()
+        took = monotonic() - began
+        if took > SLOW_RUN_SECONDS:
+            log.warning("measurement retention took %.0f seconds", took)
 
 
 def apply_retention(db: Session, now: datetime, checkpoint: Optional[Callable[[], None]] = None) -> dict[str, int]:

@@ -55,6 +55,11 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
 
 ### Fixed
 
+- **Daily clean-up, application checks:** averaging a day of old application-check samples looked for every loaded
+  row in the list of rows to delete, which held a processor core for minutes and grew fourfold when the backlog
+  doubled. It now takes seconds, with the same result. A clean-up that runs longer than a minute writes a warning to
+  the server log.
+
 - **Android install is Chrome's own one-tap prompt again:** the dashboard cancelled the install prompt Chrome
   presents on an installable site and put its own card in its place, whose button could only wait for Chrome ("Getting
   ready…") and then list menu taps. Chrome's prompt is no longer cancelled, so it appears by itself with an Install

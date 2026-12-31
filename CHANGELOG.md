@@ -33,6 +33,8 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
 
 ### Changed
 
+- **Daily KPI history fills its panel:** the squares now stretch across the full width, and the grid opens on the last
+  three calendar months. The **90 days** button is now **3 months** and returns to that view.
 - **One device offline is no longer shown as the network being down:** agents at the same home now vouch for each
   other. If the NVIDIA Shield is off while the Pi reports (or the other way round), the alert is a warning about that
   device, the Home headline stays about the network, and the card, the legend and the log say **Device offline**. When
@@ -55,11 +57,14 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
 
 ### Fixed
 
+- **Path View controls lost their styling:** opening Path View without visiting Airwaves first showed two full-width
+  dropdowns and a small grey **Trace** button, because the page did not load the styles it shares with Airwaves. The
+  dropdowns and the button sit in one row beside the title again. Agent and destination names are no longer cut off;
+  on a phone the destination has a row of its own.
 - **Daily clean-up, application checks:** averaging a day of old application-check samples looked for every loaded
   row in the list of rows to delete, which held a processor core for minutes and grew fourfold when the backlog
   doubled. It now takes seconds, with the same result. A clean-up that runs longer than a minute writes a warning to
   the server log.
-
 - **Android install is Chrome's own one-tap prompt again:** the dashboard cancelled the install prompt Chrome
   presents on an installable site and put its own card in its place, whose button could only wait for Chrome ("Getting
   ready…") and then list menu taps. Chrome's prompt is no longer cancelled, so it appears by itself with an Install

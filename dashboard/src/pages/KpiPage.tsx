@@ -311,6 +311,12 @@ function shiftDay(iso: string, days: number): string {
   return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
 }
 
+/** The first day of the calendar month `back` months before today's. */
+function monthStart(back: number): string {
+  const [year, month] = isoToday().split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1 - back, 1)).toISOString().slice(0, 10);
+}
+
 function niceDay(iso: string): string {
   const [year, month, day] = iso.split("-").map(Number);
   return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
@@ -353,7 +359,7 @@ function DailyHistory({ selected, onPick, targets, since, monitorId }: { monitor
   // Start no earlier than the first day with data, so the grid is not mostly empty.
   const clamp = (day: string) => (since && day < since ? since : day);
   const [last, setLast] = useState(isoToday());
-  const [first, setFirst] = useState(() => clamp(shiftDay(isoToday(), -89)));
+  const [first, setFirst] = useState(() => clamp(monthStart(2)));
   const [tip, setTip] = useState<{ cell: Cell; x: number; y: number; place: "above" | "below" } | null>(null);
   const valid = ISO_DAY.test(first) && ISO_DAY.test(last) && first <= last && first >= shiftDay(last, -400);
   const rows = useQuery({
@@ -451,16 +457,16 @@ function DailyHistory({ selected, onPick, targets, since, monitorId }: { monitor
         </label>
         <div className="kpi-quick" role="group" aria-label="Quick ranges">
           {[
-            ["30 days", 29],
-            ["90 days", 89],
-            ["1 year", 364],
-          ].map(([label, days]) => (
+            { label: "30 days", start: () => shiftDay(isoToday(), -29) },
+            { label: "3 months", start: () => monthStart(2) },
+            { label: "1 year", start: () => shiftDay(isoToday(), -364) },
+          ].map(({ label, start }) => (
             <button
               key={label}
               type="button"
               onClick={() => {
                 setLast(isoToday());
-                setFirst(clamp(shiftDay(isoToday(), -Number(days))));
+                setFirst(clamp(start()));
               }}
             >
               {label}
@@ -476,23 +482,19 @@ function DailyHistory({ selected, onPick, targets, since, monitorId }: { monitor
       <div className="kpi-heat" onMouseLeave={() => setTip(null)}>
         <div className="kpi-heat-scroll">
           <div className="kpi-heat-body">
-            <div className="kpi-heat-months" style={{ gridTemplateColumns: `repeat(${MAX_MONTH_DAYS}, var(--cell))` }} aria-hidden="true">
+            <div className="kpi-heat-months" aria-hidden="true">
               {Array.from({ length: MAX_MONTH_DAYS }, (_unused, index) => (
                 <span key={index + 1}>{index + 1}</span>
               ))}
             </div>
             <div className="kpi-heat-main">
-              <div className="kpi-heat-days" style={{ gridTemplateRows: `repeat(${monthRows.length}, var(--cell))` }} aria-hidden="true">
+              <div className="kpi-heat-days" style={{ gridTemplateRows: `repeat(${monthRows.length}, 1fr)` }} aria-hidden="true">
                 {monthRows.map((month) => (
                   <span key={month.key}>{month.label}</span>
                 ))}
               </div>
               <div
                 className="kpi-heat-grid"
-                style={{
-                  gridTemplateColumns: `repeat(${MAX_MONTH_DAYS}, var(--cell))`,
-                  gridTemplateRows: `repeat(${monthRows.length}, var(--cell))`,
-                }}
                 role="list"
                 aria-label="Daily results"
               >

@@ -13,3 +13,16 @@ test("Path View draws the hops from an agent to the server", async ({ page }) =>
   await expect(main.getByText("Reverse DNS")).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("Path View opened directly has its controls styled and in one row", async ({ page }) => {
+  await signIn(page, "admin");
+  // A full page load, so nothing another page loaded can style this one.
+  await page.goto("/path");
+  const main = page.locator("main.main");
+  const agent = await main.getByRole("button", { name: "Remote agent", exact: true }).boundingBox();
+  const destination = await main.getByRole("button", { name: "Destination", exact: true }).boundingBox();
+  const trace = await main.getByRole("button", { name: "Trace", exact: true }).boundingBox();
+  expect(trace?.height).toBeGreaterThanOrEqual(44);
+  expect(agent?.y).toBe(trace?.y);
+  expect(destination?.y).toBe(trace?.y);
+});

@@ -63,9 +63,9 @@ def test_builtin_wins_the_link_when_both_adapters_have_an_address(tmp_path: Path
 
 def test_link_ssid_comes_from_the_iw_association():
     checks = _checks()
-    text = "Connected to 7c:9a:54:76:24:5d (on wlan0)\n\tSSID: GenZen-WiFi\n\tfreq: 5785\n"
-    assert checks.parse_link_ssid(text) == "GenZen-WiFi"
-    assert checks.parse_link_bssid(text) == "7c:9a:54:76:24:5d"
+    text = "Connected to 00:00:5e:00:53:5d (on wlan0)\n\tSSID: ExampleHome\n\tfreq: 5785\n"
+    assert checks.parse_link_ssid(text) == "ExampleHome"
+    assert checks.parse_link_bssid(text) == "00:00:5e:00:53:5d"
     assert checks.parse_link_ssid("Not connected.\n") == ""
     assert checks.parse_link_bssid("Not connected.\n") == ""
     assert checks.parse_link_ssid("\tSSID: my:net\n") == "my:net"

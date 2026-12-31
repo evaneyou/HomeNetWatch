@@ -279,7 +279,7 @@ def test_guest_path_view_only_hides_source_ip():
 
     hops = [
         _hop(ttl=1, ip="10.0.0.1", avg_ms=1.2),
-        _hop(ttl=2, ip="96.120.74.221", avg_ms=12.0, asn=7922, as_name="Comcast", prefix="96.120.0.0/14"),
+        _hop(ttl=2, ip="198.51.100.21", avg_ms=12.0, asn=7922, as_name="Comcast", prefix="198.51.100.0/24"),
         _hop(ttl=3, ip="203.0.113.10", rdns="edge.oracle.example", avg_ms=85.0, asn=31898, as_name="Oracle", prefix="203.0.113.0/24"),
     ]
     trace = build_trace(hops, announced=[7922, 31898], target_name="HomeNetWatch server")
@@ -292,10 +292,10 @@ def test_guest_path_view_only_hides_source_ip():
     assert guest_trace["hops"][0]["asn_label"] == "LAN"
 
     # Subsequent hops and BGP/network details remain visible
-    assert guest_trace["hops"][1]["ip"] == "96.120.74.221"
+    assert guest_trace["hops"][1]["ip"] == "198.51.100.21"
     assert guest_trace["hops"][1]["asn"] == 7922
     assert guest_trace["hops"][1]["as_name"] == "Comcast"
-    assert guest_trace["hops"][1]["prefix"] == "96.120.0.0/14"
+    assert guest_trace["hops"][1]["prefix"] == "198.51.100.0/24"
     assert guest_trace["hops"][2]["ip"] == "203.0.113.10"
     assert guest_trace["hops"][2]["rdns"] == "edge.oracle.example"
     assert guest_trace["groups"][1]["name"] == "Comcast"

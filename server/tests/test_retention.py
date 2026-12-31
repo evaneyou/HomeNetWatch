@@ -213,3 +213,76 @@ def test_retention_commits_between_its_steps_when_given_a_checkpoint():
         engine.dispose()
     # The first checkpoint comes straight after the health rows are deleted, before the long roll-ups.
     assert len(calls) >= 6
+
+
+def test_old_application_samples_become_one_row_per_hour(db):
+    from app.models import Monitor, SyntheticRun, SyntheticSample
+    from app.synthetic import rollup_samples
+
+    now = datetime(2026, 6, 1, 12, 0, tzinfo=timezone.utc)
+    windows = {
+        "hourly_before": now - timedelta(days=60),
+        "daily_before": now - timedelta(days=365),
+        "delete_before": now - timedelta(days=730),
+    }
+    monitor_id = db.scalar(select(Monitor.id).where(Monitor.slug == db.info["monitor_slug"]))
+    run = SyntheticRun(monitor_id=monitor_id, profile_slug="voip-g711", mode="continuous", links=["wired"], options={})
+    db.add(run)
+    db.flush()
+    old_hour = datetime(2026, 3, 1, 9, 0, tzinfo=timezone.utc)
+    recent = now - timedelta(days=3)
+    for index, (at, rtt) in enumerate(
+        [
+            (old_hour + timedelta(minutes=5), 10.0),
+            (old_hour + timedelta(minutes=25), 20.0),
+            (old_hour + timedelta(minutes=45), 30.0),
+            (old_hour + timedelta(hours=1, minutes=5), 40.0),
+            (recent, 50.0),
+        ]
+    ):
+        db.add(
+            SyntheticSample(
+                run_id=run.id,
+                link="wired",
+                sample_key=f"{index}:{int(at.timestamp())}",
+                interval_index=index,
+                recorded_at=at,
+                rtt_ms=rtt,
+                jitter_ms=1.0,
+                loss_pct=0.0,
+                verdict="pass",
+                metrics={},
+            )
+        )
+    db.commit()
+
+    def stored() -> list[tuple[str, datetime, float]]:
+        db.expire_all()
+        rows = db.scalars(
+            select(SyntheticSample).where(SyntheticSample.run_id == run.id).order_by(SyntheticSample.recorded_at)
+        ).all()
+        return [(row.sample_key.split(":")[0], row.recorded_at, row.rtt_ms) for row in rows]
+
+    rollup_samples(db, **windows)
+    db.commit()
+    expected = [
+        ("hour", old_hour, 20.0),
+        ("hour", old_hour + timedelta(hours=1), 40.0),
+        ("4", recent, 50.0),
+    ]
+    assert stored() == expected
+    # A second run finds nothing left to average.
+    rollup_samples(db, **windows)
+    db.commit()
+    assert stored() == expected
+
+
+def test_a_slow_clean_up_leaves_a_warning_in_the_log(monkeypatch, caplog):
+    from app.services import retention
+
+    clock = iter([0.0, 75.0])
+    monkeypatch.setattr(retention, "apply_retention", lambda *args, **kwargs: {})
+    monkeypatch.setattr(retention, "monotonic", lambda: next(clock))
+    with caplog.at_level("WARNING", logger=retention.log.name):
+        retention.run_retention()
+    assert "measurement retention took 75 seconds" in caplog.text

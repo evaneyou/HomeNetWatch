@@ -964,7 +964,12 @@ def _collapse(db: Session, start: datetime, end: datetime, unit: str) -> int:
                     delete_ids.append(member.id)
             written += 1
         if delete_ids:
-            db.execute(delete(SyntheticSample).where(SyntheticSample.id.in_(delete_ids)))
+            # Without this SQLAlchemy looks for every loaded row in the list of ids, in Python: half a minute
+            # for 12 hours of samples, and four times that for a day.
+            db.execute(
+                delete(SyntheticSample).where(SyntheticSample.id.in_(delete_ids)),
+                execution_options={"synchronize_session": False},
+            )
         db.flush()
     return written
 

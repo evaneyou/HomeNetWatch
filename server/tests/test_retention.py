@@ -277,6 +277,46 @@ def test_old_application_samples_become_one_row_per_hour(db):
     assert stored() == expected
 
 
+def test_a_full_day_of_application_samples_is_averaged(db):
+    """A statement takes at most 65,535 values, and one day of samples is more rows than that."""
+    from app.models import Monitor, SyntheticRun, SyntheticSample
+    from app.synthetic import rollup_samples
+
+    now = datetime(2026, 6, 1, 12, 0, tzinfo=timezone.utc)
+    monitor_id = db.scalar(select(Monitor.id).where(Monitor.slug == db.info["monitor_slug"]))
+    run = SyntheticRun(monitor_id=monitor_id, profile_slug="voip-g711", mode="continuous", links=["wired"], options={})
+    db.add(run)
+    db.flush()
+    # The clean-up reads a week at a time, counted from a year before now: these all fall in the same week.
+    first = datetime(2026, 3, 2, 0, 0, tzinfo=timezone.utc)
+    samples = 66_000  # one a second: 18 whole hours and the first 20 minutes of the next
+    db.execute(
+        text(
+            "INSERT INTO synthetic_samples"
+            " (id, run_id, link, sample_key, interval_index, recorded_at, rtt_ms, jitter_ms, loss_pct, verdict, metrics)"
+            " SELECT gen_random_uuid(), :run, 'wired', 'raw-' || n, n, :first + n * interval '1 second',"
+            " 10, 1, 0, 'pass', '{}'::jsonb FROM generate_series(0, :samples - 1) AS n"
+        ),
+        {"run": run.id, "first": first, "samples": samples},
+    )
+    db.commit()
+
+    rollup_samples(
+        db,
+        hourly_before=now - timedelta(days=60),
+        daily_before=now - timedelta(days=365),
+        delete_before=now - timedelta(days=730),
+    )
+    db.commit()
+
+    db.expire_all()
+    rows = db.scalars(
+        select(SyntheticSample).where(SyntheticSample.run_id == run.id).order_by(SyntheticSample.recorded_at)
+    ).all()
+    assert [row.recorded_at for row in rows] == [first + timedelta(hours=hour) for hour in range(19)]
+    assert all(row.sample_key.startswith("hour:") and row.rtt_ms == 10.0 for row in rows)
+
+
 def test_a_slow_clean_up_leaves_a_warning_in_the_log(monkeypatch, caplog):
     from app.services import retention
 

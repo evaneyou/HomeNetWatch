@@ -33,6 +33,7 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
 
 ### Changed
 
+- **Copyright year:** the footer, the About page, the landing page and the license say 2027.
 - **Daily KPI history fills its panel:** the squares now stretch across the full width, and the grid opens on the last
   three calendar months. The **90 days** button is now **3 months** and returns to that view.
 - **One device offline is no longer shown as the network being down:** agents at the same home now vouch for each

@@ -36,7 +36,7 @@ export default function AboutPage() {
 
       <section className="panel">
         <h2>Copyright and author</h2>
-        <p>Copyright (c) 2026 Evan You.</p>
+        <p>Copyright (c) 2027 Evan You.</p>
         <p>
           Evan You is the author of HomeNetWatch. The project is released under the MIT License,
           which allows use, copying, and modification as long as the copyright notice and license

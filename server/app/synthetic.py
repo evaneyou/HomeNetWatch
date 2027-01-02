@@ -37,6 +37,9 @@ LINK_LABELS = {"wired": "Wired", "wireless": "Wi-Fi"}
 SOFTWARE = "software"
 SOFTWARE_REASON = "A fault in this test, not the network. Not counted as a service failure."
 BLACKOUT_LOSS = 99.9
+# Rows one DELETE may name. Postgres takes at most 65,535 parameters in a statement, and a day of samples is more
+# rows than that (about 75,000 on 2027-01-01), so the whole roll-up failed.
+DELETE_BATCH = 10_000
 # How far from a blacked-out report another check's report may be and still show that the link was up. Checks
 # report every 10 seconds, so this is about one report. It was three minutes: a report from before an outage that
 # hit every check at once then "proved" the link was fine, and each check filed its own monitor fault.
@@ -966,10 +969,11 @@ def _collapse(db: Session, start: datetime, end: datetime, unit: str) -> int:
         if delete_ids:
             # Without this SQLAlchemy looks for every loaded row in the list of ids, in Python: half a minute
             # for 12 hours of samples, and four times that for a day.
-            db.execute(
-                delete(SyntheticSample).where(SyntheticSample.id.in_(delete_ids)),
-                execution_options={"synchronize_session": False},
-            )
+            for first in range(0, len(delete_ids), DELETE_BATCH):
+                db.execute(
+                    delete(SyntheticSample).where(SyntheticSample.id.in_(delete_ids[first : first + DELETE_BATCH])),
+                    execution_options={"synchronize_session": False},
+                )
         db.flush()
     return written
 

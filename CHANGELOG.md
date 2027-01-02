@@ -61,6 +61,9 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
   dropdowns and a small grey **Trace** button, because the page did not load the styles it shares with Airwaves. The
   dropdowns and the button sit in one row beside the title again. Agent and destination names are no longer cut off;
   on a phone the destination has a row of its own.
+- **Daily clean-up failed on a full day of application checks:** the last step named every old sample in one delete,
+  and a day has more samples than one database statement can take, so nothing in that step was averaged. The samples
+  are now deleted in batches, and the next clean-up also handles the ones left behind.
 - **Daily clean-up, application checks:** averaging a day of old application-check samples looked for every loaded
   row in the list of rows to delete, which held a processor core for minutes and grew fourfold when the backlog
   doubled. It now takes seconds, with the same result. A clean-up that runs longer than a minute writes a warning to

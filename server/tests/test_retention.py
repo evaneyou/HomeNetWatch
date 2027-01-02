@@ -277,6 +277,43 @@ def test_old_application_samples_become_one_row_per_hour(db):
     assert stored() == expected
 
 
+def test_more_old_samples_than_one_statement_can_name_are_all_averaged(db):
+    from app.models import Monitor, SyntheticRun, SyntheticSample
+    from app.synthetic import rollup_samples
+
+    # Postgres takes at most 65,535 parameters in a statement. A day of samples on the live server is more than that.
+    count = 66_000
+    now = datetime(2026, 6, 1, 12, 0, tzinfo=timezone.utc)
+    old_hour = datetime(2026, 3, 1, 9, 0, tzinfo=timezone.utc)
+    monitor_id = db.scalar(select(Monitor.id).where(Monitor.slug == db.info["monitor_slug"]))
+    run = SyntheticRun(monitor_id=monitor_id, profile_slug="voip-g711", mode="continuous", links=["wired"], options={})
+    db.add(run)
+    db.flush()
+    db.execute(
+        text(
+            "INSERT INTO synthetic_samples"
+            " (id, run_id, link, sample_key, interval_index, recorded_at, rtt_ms, jitter_ms, loss_pct, verdict, metrics)"
+            " SELECT gen_random_uuid(), :run_id, 'wired', 'bulk-' || n, n, CAST(:start AS timestamptz)"
+            " + n * interval '50 milliseconds', 20.0, 1.0, 0.0, 'pass', '{}' FROM generate_series(0, :last) AS n"
+        ),
+        {"run_id": run.id, "start": old_hour, "last": count - 1},
+    )
+    db.commit()
+
+    rollup_samples(
+        db,
+        hourly_before=now - timedelta(days=60),
+        daily_before=now - timedelta(days=365),
+        delete_before=now - timedelta(days=730),
+    )
+    db.commit()
+
+    left = db.execute(
+        select(SyntheticSample.sample_key, SyntheticSample.rtt_ms).where(SyntheticSample.run_id == run.id)
+    ).all()
+    assert [(key.split(":")[0], rtt) for key, rtt in left] == [("hour", 20.0)]
+
+
 def test_a_slow_clean_up_leaves_a_warning_in_the_log(monkeypatch, caplog):
     from app.services import retention
 

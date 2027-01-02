@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { chartTicks, chartWindow, formatChartTick, formatChartTime, tickStep } from "./src/chartTime.ts";
+import { chartTicks, chartWindow, formatChartTick, formatChartTime, tickStep, yearIfPast } from "./src/chartTime.ts";
 
 const HOUR = 60 * 60 * 1000;
 const RANGES = ["1h", "3h", "6h", "8h", "12h", "24h", "7d", "30d"];
@@ -44,5 +44,20 @@ describe("chart time axis", () => {
   it("shows the minute in a tooltip", () => {
     const moment = new Date(2026, 10, 13, 14, 37).getTime();
     assert.match(formatChartTime(moment), /37/);
+  });
+});
+
+describe("year on a date", () => {
+  const now = new Date("2027-01-02T12:00:00Z");
+
+  it("is left out this year and shown for another year", () => {
+    assert.equal(yearIfPast("2027-01-01T12:00:00Z", "UTC", now), undefined);
+    assert.equal(yearIfPast("2026-12-30T12:00:00Z", "UTC", now), "numeric");
+  });
+
+  it("follows the time zone the date is shown in", () => {
+    // 2 AM UTC on January 1 is still December 31 in New York.
+    assert.equal(yearIfPast("2027-01-01T02:00:00Z", "America/New_York", now), "numeric");
+    assert.equal(yearIfPast("2027-01-01T02:00:00Z", "UTC", now), undefined);
   });
 });

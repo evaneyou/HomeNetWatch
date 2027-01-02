@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { useOutletContext } from "react-router-dom";
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "../../api";
+import { yearIfPast } from "../../chartTime";
 import { isAnonymized, stableId } from "../../anonymized";
 import { useGuestGate } from "../../guestGate";
 import SelectMenu from "../../components/SelectMenu";
@@ -323,5 +324,5 @@ function NetworkDetails({
 }
 
 function shortWhen(iso: string): string {
-  return new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return new Date(iso).toLocaleString([], { month: "short", day: "numeric", year: yearIfPast(iso), hour: "numeric", minute: "2-digit" });
 }

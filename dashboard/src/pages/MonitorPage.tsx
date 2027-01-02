@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import { yearIfPast } from "../chartTime";
 import StatusMark from "../components/StatusMark";
 import DevicePanel from "../components/DevicePanel";
 import InternetPath, {
@@ -41,6 +42,7 @@ function shortLastSeen(iso: string): string {
     timeZone: MONITOR_ZONE,
     month: "short",
     day: "numeric",
+    year: yearIfPast(seen, MONITOR_ZONE),
   });
   return `${day}, ${time}`;
 }

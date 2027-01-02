@@ -81,11 +81,17 @@ export function formatChartTick(value: unknown, spanMs = Number.POSITIVE_INFINIT
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
+/** The `year` option for a date: shown when the date is not in the current year, left out when it is. */
+export function yearIfPast(value: string | number | Date, timeZone?: string, now: Date = new Date()): "numeric" | undefined {
+  const yearOf = (date: Date) => date.toLocaleDateString("en-US", { year: "numeric", timeZone });
+  return yearOf(new Date(value)) === yearOf(now) ? undefined : "numeric";
+}
+
 /** The exact moment of one sample, for a tooltip: date and time to the minute. */
 export function formatChartTime(value: unknown): string {
   const date = toDate(value);
   if (!date) return value == null ? "" : String(value);
-  return date.toLocaleString(undefined, { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return date.toLocaleString(undefined, { month: "numeric", day: "numeric", year: yearIfPast(date), hour: "numeric", minute: "2-digit" });
 }
 
 /** Rows with an ISO time in `t` get the same moment as epoch milliseconds in `ts`, for a numeric time axis. */

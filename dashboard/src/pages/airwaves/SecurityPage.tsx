@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { api } from "../../api";
+import { yearIfPast } from "../../chartTime";
 import { isAnonymized } from "../../anonymized";
 import { useGuestGate } from "../../guestGate";
 import type { LanScanHost, LanScanRun, RfAlert, SecurityAttention, User } from "../../types";
@@ -75,7 +76,7 @@ function when(iso: string | null | undefined): string {
   if (!iso) return "—";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return date.toLocaleString(undefined, { month: "short", day: "numeric", year: yearIfPast(date), hour: "numeric", minute: "2-digit" });
 }
 
 function widsLabel(mode: string): string {

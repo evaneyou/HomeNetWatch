@@ -3,6 +3,7 @@ import { useCallback, type UIEvent } from "react";
 import { Navigate, useSearchParams } from "react-router-dom";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "../api";
+import { yearIfPast } from "../chartTime";
 import type { User } from "../types";
 
 type GuestVisit = {
@@ -43,10 +44,11 @@ const RANGES = [
 ] as const;
 const PAGE = 50;
 
-/** "2026-10-14" as "Oct 14", without the time zone shifting the day. */
+/** "2026-10-14" as "Oct 14" (with the year once it is not this year), without the time zone shifting the day. */
 function dayLabel(date: string): string {
   const [year, month, day] = date.split("-").map(Number);
-  return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+  const when = new Date(Date.UTC(year, month - 1, day));
+  return when.toLocaleDateString(undefined, { month: "short", day: "numeric", year: yearIfPast(when, "UTC"), timeZone: "UTC" });
 }
 
 function place(visit: GuestVisit): string {
@@ -146,7 +148,7 @@ export default function GuestVisitsPage() {
         />
         <Card
           label="Latest sign-in"
-          value={stats.last_at ? new Date(stats.last_at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "—"}
+          value={stats.last_at ? new Date(stats.last_at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: yearIfPast(stats.last_at) }) : "—"}
           note={stats.last_at ? new Date(stats.last_at).toLocaleTimeString() : undefined}
         />
       </div>

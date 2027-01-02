@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { Line, LineChart, ReferenceDot, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useOutletContext } from "react-router-dom";
 import { api } from "../../api";
+import { yearIfPast } from "../../chartTime";
 import { isAnonymized, stableId } from "../../anonymized";
 import { CHART_COLORS } from "../../chartTheme";
 import type { RfClient } from "../../types";
@@ -234,5 +235,5 @@ function byteText(value: number): string {
 }
 
 function shortWhen(iso: string): string {
-  return new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return new Date(iso).toLocaleString([], { month: "short", day: "numeric", year: yearIfPast(iso), hour: "numeric", minute: "2-digit" });
 }

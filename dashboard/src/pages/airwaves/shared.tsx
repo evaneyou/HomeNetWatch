@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, Outlet, useLocation, useSearchParams } from "react-router-dom";
 import { api } from "../../api";
+import { yearIfPast } from "../../chartTime";
 import SelectMenu from "../../components/SelectMenu";
 import WaitButton from "../../components/WaitButton";
 import { useGuestGate } from "../../guestGate";
@@ -22,7 +23,7 @@ export type AirContext = {
 
 export function scanLabel(lastScan: string | null | undefined): string {
   if (!lastScan) return "No scans yet";
-  return `Last scan ${new Date(lastScan).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
+  return `Last scan ${new Date(lastScan).toLocaleString([], { month: "short", day: "numeric", year: yearIfPast(lastScan), hour: "numeric", minute: "2-digit" })}`;
 }
 
 /** "Scanned 6:57 PM" today, "Scanned Oct 14, 6:57 PM" on another day. */
@@ -31,7 +32,7 @@ export function scannedShort(lastScan: string | null | undefined): string {
   const when = new Date(lastScan);
   const today = new Date().toDateString() === when.toDateString();
   const time = when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  return today ? `Scanned ${time}` : `Scanned ${when.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
+  return today ? `Scanned ${time}` : `Scanned ${when.toLocaleDateString([], { month: "short", day: "numeric", year: yearIfPast(when) })}, ${time}`;
 }
 
 /** Four bars that fill with signal strength, the way a phone shows Wi-Fi. */

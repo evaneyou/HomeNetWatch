@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ReferenceLine, ResponsiveContainer, XAxis, YAxis } from "recharts";
 import { api } from "../api";
+import { yearIfPast } from "../chartTime";
 import SelectMenu from "../components/SelectMenu";
 import SpeedFlow, { type SpeedPhase } from "../components/SpeedFlow";
 import { useGuestGate } from "../guestGate";
@@ -493,7 +494,7 @@ export default function SpeedTestPage() {
               <tbody>
                 {historyQ.data.map((item) => (
                   <tr key={item.id}>
-                    <td>{new Date(item.requested_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</td>
+                    <td>{new Date(item.requested_at).toLocaleString([], { month: "short", day: "numeric", year: yearIfPast(item.requested_at), hour: "numeric", minute: "2-digit" })}</td>
                     <td>{LINK_LABEL[item.link]}</td>
                     <td>{fmt(item.down_mbps)} Mbit/s</td>
                     <td>{fmt(item.up_mbps)} Mbit/s</td>

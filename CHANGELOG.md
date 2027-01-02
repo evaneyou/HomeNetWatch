@@ -58,6 +58,9 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
 
 ### Fixed
 
+- **Dates from another year show their year:** dates in Speed Test history, Airwaves, guest visits, the KPI report, the
+  agent page, chart tooltips, Telegram and Gemini settings left the year out, so "Dec 28" read as this year's. The KPI
+  report's header also names both years when its range starts in an earlier one.
 - **Path View controls lost their styling:** opening Path View without visiting Airwaves first showed two full-width
   dropdowns and a small grey **Trace** button, because the page did not load the styles it shares with Airwaves. The
   dropdowns and the button sit in one row beside the title again. Agent and destination names are no longer cut off;

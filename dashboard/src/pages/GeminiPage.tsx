@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { api } from "../api";
+import { yearIfPast } from "../chartTime";
 import ConfirmDialog from "../components/ConfirmDialog";
 import type { User } from "../types";
 import "../telegram.css";
@@ -28,7 +29,7 @@ function messageOf(err: unknown): string {
 }
 
 function when(value: string | null): string {
-  return value ? new Date(value).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—";
+  return value ? new Date(value).toLocaleString([], { month: "short", day: "numeric", year: yearIfPast(value), hour: "numeric", minute: "2-digit" }) : "—";
 }
 
 export default function GeminiPage() {

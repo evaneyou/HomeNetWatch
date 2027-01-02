@@ -18,6 +18,7 @@ import {
   YAxis,
 } from "recharts";
 import { api } from "../api";
+import { yearIfPast } from "../chartTime";
 import SelectMenu from "../components/SelectMenu";
 import { isAndroid } from "../deviceType";
 import type { MonitorAdmin, User } from "../types";
@@ -207,6 +208,7 @@ function easternWhen(iso: string): string {
   return new Date(iso).toLocaleString("en-US", {
     month: "short",
     day: "numeric",
+    year: yearIfPast(iso, EASTERN),
     hour: "numeric",
     minute: "2-digit",
     timeZone: EASTERN,
@@ -217,10 +219,11 @@ function stamp(iso: string, bucket: Report["bucket"], full = false): string {
   const date = new Date(iso);
   if (bucket === "hour") {
     const eastern = easternParts(date);
-    return full ? `${eastern.monthDay} ${eastern.hm}` : eastern.hm;
+    const year = yearIfPast(date, EASTERN) ? `, ${eastern.year}` : "";
+    return full ? `${eastern.monthDay}${year} ${eastern.hm}` : eastern.hm;
   }
   if (bucket === "month") return date.toLocaleDateString(undefined, { month: "short", year: full ? "numeric" : undefined, timeZone: "UTC" });
-  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: full ? yearIfPast(date, "UTC") : undefined, timeZone: "UTC" });
 }
 
 function Delta({ now, before, better, unit = "pts" }: { now: number | null; before: number | null; better: "up" | "down"; unit?: string }) {
@@ -765,10 +768,13 @@ export default function KpiPage() {
   const lastMoment = new Date(new Date(report.to).getTime() - 1).toISOString();
   const fromEastern = easternParts(new Date(report.from));
   const toEastern = easternParts(new Date(lastMoment));
-  const first = report.bucket === "hour" ? fromEastern.monthDay : stamp(report.from, "day", true);
-  const last = report.bucket === "hour" ? toEastern.monthDay : stamp(lastMoment, "day", true);
+  const first = report.bucket === "hour" ? fromEastern.monthDay : stamp(report.from, "day");
+  const last = report.bucket === "hour" ? toEastern.monthDay : stamp(lastMoment, "day");
   const rangeYear = report.bucket === "hour" ? toEastern.year : String(new Date(lastMoment).getUTCFullYear());
-  const range = report.bucket === "month" || first === last ? first : `${first} – ${last}`;
+  // The header ends with the year of the last day; a range that starts in an earlier year names that one too.
+  const firstYear = report.bucket === "hour" ? fromEastern.year : String(new Date(report.from).getUTCFullYear());
+  const sameYear = firstYear === rangeYear;
+  const range = sameYear && first === last ? first : `${first}${sameYear ? "" : `, ${firstYear}`} – ${last}`;
   const periodText = day
     ? period === "day"
       ? "by hour"

@@ -65,6 +65,10 @@ reports its own `AGENT_VERSION` so it can be updated independently of the server
   row in the list of rows to delete, which held a processor core for minutes and grew fourfold when the backlog
   doubled. It now takes seconds, with the same result. A clean-up that runs longer than a minute writes a warning to
   the server log.
+- **Daily clean-up failed when a full day of application checks was due:** the step that averages old
+  application-check samples deleted them in one statement with one value for each row, and the database takes at most
+  65,535 values in a statement. A day is about 75,000 rows, so on a server that had run for a day the step failed and
+  was undone each time, and those samples were never averaged. The rows are now deleted 10,000 at a time.
 - **Android install is Chrome's own one-tap prompt again:** the dashboard cancelled the install prompt Chrome
   presents on an installable site and put its own card in its place, whose button could only wait for Chrome ("Getting
   ready…") and then list menu taps. Chrome's prompt is no longer cancelled, so it appears by itself with an Install

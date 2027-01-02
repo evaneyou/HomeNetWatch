@@ -905,6 +905,11 @@ def rollup_samples(
     return {"deleted_synthetic": deleted or 0, "daily_synthetic": daily, "hourly_synthetic": hourly}
 
 
+# Each id in a delete is one value of its statement, and Postgres takes at most 65,535 values in a statement.
+# One day of samples is more rows than that.
+_DELETE_BATCH = 10_000
+
+
 def _collapse(db: Session, start: datetime, end: datetime, unit: str) -> int:
     written = 0
     cursor = start
@@ -963,11 +968,11 @@ def _collapse(db: Session, start: datetime, end: datetime, unit: str) -> int:
                 if member.sample_key != key:
                     delete_ids.append(member.id)
             written += 1
-        if delete_ids:
-            # Without this SQLAlchemy looks for every loaded row in the list of ids, in Python: half a minute
-            # for 12 hours of samples, and four times that for a day.
+        for first in range(0, len(delete_ids), _DELETE_BATCH):
+            # Without this option SQLAlchemy looks for every loaded row in the list of ids, in Python: half a
+            # minute for 12 hours of samples, and four times that for a day.
             db.execute(
-                delete(SyntheticSample).where(SyntheticSample.id.in_(delete_ids)),
+                delete(SyntheticSample).where(SyntheticSample.id.in_(delete_ids[first : first + _DELETE_BATCH])),
                 execution_options={"synchronize_session": False},
             )
         db.flush()
